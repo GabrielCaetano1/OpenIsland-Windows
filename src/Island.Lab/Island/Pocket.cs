@@ -5,14 +5,14 @@ using Island.Lab.Platform;
 
 namespace Island.Lab.Island;
 
-public enum PocketKind { File, Doc, Code, Image, Folder, Link, Text }
+public enum PocketKind { File, Doc, Code, Image, Folder, Link }
 
 /// <summary>One thing Bloub holds: where it is (never a copy), what it is, and how its row moves.</summary>
 public sealed class PocketItem
 {
     static int _keys;
     public readonly int Key = ++_keys;
-    public string Path = "";      // a file or folder; for a link its address; for text the words themselves
+    public string Path = "";      // a file or folder; for a link its address
     public string Name = "";
     public PocketKind Kind;
     public long Size;
@@ -34,7 +34,7 @@ public sealed class PocketItem
     /// <summary>The Windows icon of this kind of thing ("x.pdf", "folder"), for <see cref="Render.Images.Kind"/>.</summary>
     public string KindName => Kind switch { PocketKind.Folder => "folder", PocketKind.Link => "x.url", _ => "x" + System.IO.Path.GetExtension(Name).ToLowerInvariant() };
 
-    public bool OnDisk => Kind is not (PocketKind.Link or PocketKind.Text);
+    public bool OnDisk => Kind != PocketKind.Link;
     public string Ext => System.IO.Path.GetExtension(Name).TrimStart('.').ToUpperInvariant();
 
     /// <summary>"PDF · 2.1 MB", "Folder · 12 items", "github.com".</summary>
@@ -47,7 +47,6 @@ public sealed class PocketItem
             {
                 PocketKind.Folder => Detail is { } d ? "Folder · " + d : "Folder",
                 PocketKind.Link => Uri.TryCreate(Path, UriKind.Absolute, out var u) ? u.Host : "Link",
-                PocketKind.Text => $"{Path.Length} characters",
                 PocketKind.Image => (Detail is { } d ? d + " · " : Ext.Length > 0 ? Ext + " · " : "") + size,
                 _ => (Ext.Length > 0 ? Ext + " · " : "") + size,
             };
@@ -59,7 +58,6 @@ public sealed class PocketItem
     {
         PocketKind.Folder => ('\uE8B7', 0xFF9F0A),
         PocketKind.Link => ('\uE71B', 0x30D158),
-        PocketKind.Text => ('\uE8D2', 0xFFD60A),
         PocketKind.Image => ('\uE91B', 0xFF375F),
         PocketKind.Code => ('\uE943', 0x64D2FF),
         PocketKind.Doc => ('\uE8A5', 0xFF453A),
@@ -111,12 +109,6 @@ public sealed class Pocket
     public double SelectedAt = -100;
     /// <summary>Where the list's highlight is (it glides from row to row), and how far the big preview has risen under the cursor.</summary>
     public readonly Spring SelY = new(0, TabBar.Calm, 0.05f), PreHover = new(0, new SpringSpec(0.22f, 0.9f), 0.002f);
-    /// <summary>The Claude button has been pressed: it is apart, as the three things Claude can do with the file.</summary>
-    public bool AskOpen;
-    /// <summary>How far apart they are (0: one button, 1: three). Opening overshoots and settles, like a drop letting go.</summary>
-    public readonly Spring AskT = new(0, new SpringSpec(0.5f, 0.62f), 0.002f);
-    double _askSeen;
-    public void ToggleAsk(IslandModel m) { AskOpen = !AskOpen; _askSeen = m.Clock; }
     readonly System.Collections.Concurrent.ConcurrentQueue<Action<IslandModel>> _done = new();
     /// <summary>The link whose QR code is on show (0: none), and since when: scan it and the link opens on your phone.</summary>
     public int QrKey;
@@ -155,15 +147,10 @@ public sealed class Pocket
             string name = Uri.TryCreate(link, UriKind.Absolute, out var u) ? u.Host + (u.AbsolutePath.Length > 1 ? u.AbsolutePath : "") : link;
             got.Add(new PocketItem { Path = link, Name = name, Kind = PocketKind.Link });
         }
-        if (p.Text is { } text)
-        {
-            string first = text.Split('\n')[0].Trim();
-            got.Add(new PocketItem { Path = text, Name = first.Length > 0 ? first : "Text", Kind = PocketKind.Text });
-        }
         if (!keep) return got;
         foreach (var it in got)
         {
-            if (it.Demo || it.Kind == PocketKind.Text) continue;   // (text goes to your Notes instead)
+            if (it.Demo) continue;
             Items.RemoveAll(o => string.Equals(o.Path, it.Path, StringComparison.OrdinalIgnoreCase));
             Items.Insert(0, it);
             Selected = it.Key;
@@ -171,7 +158,7 @@ public sealed class Pocket
             AskLink(it);
         }
         while (Items.Count > Max) Items.RemoveAt(Items.Count - 1);
-        if (got.Any(i => !i.Demo && i.Kind != PocketKind.Text)) { BadgePop.Snap(1.5f); BadgePop.To(1); Save(); }
+        if (got.Any(i => !i.Demo)) { BadgePop.Snap(1.5f); BadgePop.To(1); Save(); }
         return got;
     }
 
@@ -253,11 +240,7 @@ public sealed class Pocket
         if (cur != null && cur.Key != Selected) Selected = cur.Key;
         bool fresh = looking && !_wasLooking;
         _wasLooking = looking;
-        if (Selected != _selWas || fresh) { _selWas = Selected; SelectedAt = m.Clock; QrKey = 0; AskOpen = false; }
-        // the three things Claude can do come back together when they are left alone
-        if (AskOpen) { if (hit != null && hit.StartsWith("pk:do:")) _askSeen = m.Clock; else if (m.Clock - _askSeen > 3.5f) AskOpen = false; }
-        AskT.To(AskOpen ? 1 : 0, AskOpen ? new SpringSpec(0.62f, 0.6f) : new SpringSpec(0.36f, 0.9f));
-        AskT.Step(dt);
+        if (Selected != _selWas || fresh) { _selWas = Selected; SelectedAt = m.Clock; QrKey = 0; }
         if (cur != null)
         {
             int slot = 0;
@@ -292,26 +275,11 @@ public sealed class Pocket
 
     // ================================================================ what you can do with them
 
-    const uint Coral = 0xD97757, Sky = 0x0A84FF, Mint = 0x63E6BE, Sun = 0xFFD60A, Amber = 0xFF9F0A, Leaf = 0x30D158, Ice = 0x64D2FF;
+    const uint Coral = 0xD97757, Sky = 0x0A84FF, Mint = 0x63E6BE, Amber = 0xFF9F0A, Leaf = 0x30D158, Ice = 0x64D2FF;
 
-    /// <summary>
-    /// What Claude can do with it: three choices behind one button (the first is always "hand it over and say what
-    /// you want"), or a single one where there is nothing more specific to offer.
-    /// </summary>
-    public static PocketAction[] Claude(IReadOnlyList<PocketItem> items)
-    {
-        if (items.Count == 0 || !items.All(i => i.OnDisk)) return [];
-        PocketAction give = new("ask", "Give to an agent", '\uE99A', Coral, true, true);
-        if (items.Count > 1) return [give];
-        return items[0].Kind switch
-        {
-            PocketKind.Folder => [new("agent", "New agent here", '\uE99A', Coral, true, true), new("tour", "Explain project", '\uE82F', Coral, true), new("fix", "Find what to fix", '\uE90F', Coral, true)],
-            PocketKind.Doc => [give, new("sum", "Summarize", '\uE8FD', Coral, true), new("explain", "Explain it", '\uE82F', Coral, true)],
-            PocketKind.Code => [give, new("explain", "Explain it", '\uE82F', Coral, true), new("review", "Review it", '\uE73E', Coral, true)],
-            PocketKind.Image => [give, new("describe", "Describe it", '\uE7B3', Coral, true), new("read", "Read its text", '\uE8D2', Coral, true)],
-            _ => [give],
-        };
-    }
+    /// <summary>Handing it to one of your agents (nothing to offer for a link, or while no Claude session is open).</summary>
+    public static PocketAction? Give(IReadOnlyList<PocketItem> items, bool hasAgents) =>
+        hasAgents && items.Count > 0 && items.All(i => i.OnDisk) ? new("ask", "Give to an agent", '\uE99A', Coral, true, true) : null;
 
     /// <summary>The everyday things: open it, copy it, copy its path, show it in its folder.</summary>
     public static PocketAction[] Actions(IReadOnlyList<PocketItem> items)
@@ -324,7 +292,6 @@ public sealed class Pocket
         return items[0].Kind switch
         {
             PocketKind.Link => [new("open", "Open", '\uE8A7', Sky, true), new("copy", "Copy link", '\uE8C8', Ice), new("qr", "To my phone", '\uE8EA', Leaf)],
-            PocketKind.Text => [new("notes", "Open Notes", '\uE70B', Sun, true), new("copy", "Copy", '\uE8C8', Ice)],
             PocketKind.Folder => [new("open", "Open", '\uE8A7', Sky), new("file", "Copy folder", '\uE7C3', Mint), new("path", "Copy path", '\uE8C8', Ice), new("show", "Show in folder", '\uE838', Amber)],
             _ => [new("open", "Open", '\uE8A7', Sky), new("file", "Copy file", '\uE7C3', Mint), new("path", "Copy path", '\uE8C8', Ice), new("show", "Show in folder", '\uE838', Amber)],
         };
@@ -342,36 +309,14 @@ public sealed class Pocket
             QrKey = first.Key; QrAt = m.Clock;
             return null;      // (the card itself says what to do with it)
         }
-        // what Claude is asked, when the choice says more than "here, take this"
-        string? ask = action switch
-        {
-            "sum" => "Summarize this document: the key points first, then anything I should act on",
-            "explain" => first.Kind == PocketKind.Code ? "Explain what this file does, simply, and point out anything that looks wrong"
-                                                       : "Explain this document to me simply, as if I had never seen the subject before",
-            "review" => "Review this file: bugs first, then anything that would be simpler or safer written another way",
-            "describe" => "Describe this image: what it shows, and anything worth noticing",
-            "read" => "Read all the text in this image and write it out exactly, keeping its layout",
-            "tour" => "Explain this project: what it does, how it is organised, and where to start reading",
-            "fix" => "Look through this project and list the most important things to fix, the most serious first",
-            _ => null,
-        };
-        bool claude = ask != null || action is "ask" or "agent";
-        if ((Showcase.On || items.Any(i => i.Demo)) && !claude && action != "notes")
+        if ((Showcase.On || items.Any(i => i.Demo)) && action != "ask")
             return items.Any(i => i.Demo) && !Showcase.On ? "Just a preview: drop a real file" : "Showcase mode: nothing opens";
         var paths = items.Where(i => i.OnDisk).Select(i => i.Path).ToList();
         switch (action)
         {
-            case "agent" or "tour" or "fix":
-                m.Team.NewAgentIn(m, first.Path);
-                if (ask != null) m.Team.Task.Set(ask);
-                return null;
             case "ask":
                 // your agents are shown: you pick the one that gets it
                 m.Team.GiveTo(m, paths);
-                return null;
-            case "sum" or "explain" or "review" or "describe" or "read":
-                m.Team.NewAgentWith(m, paths);
-                if (ask != null) m.Team.Task.Set(ask);
                 return null;
             case "open":
                 TabBar.Open(first.Path);
@@ -385,28 +330,8 @@ public sealed class Pocket
                 return Shell.SetClipboard(m.Hwnd, string.Join(Environment.NewLine, items.Select(i => i.Path))) ? "Copied" : "Couldn't copy";
             case "file":
                 return Shell.CopyFiles(m.Hwnd, paths) ? "Copied: paste it anywhere (Ctrl+V)" : "Couldn't copy";
-            case "notes":
-                m.Tabs.Select(m, "notes");
-                m.SetMode(Mode.Full);
-                return null;
         }
         return null;
-    }
-
-    /// <summary>The folder Claude should work in for a file: its repository, else a project you used that contains it, else its own folder.</summary>
-    public static string ProjectFor(string path, IEnumerable<string> recent)
-    {
-        string dir = Directory.Exists(path) ? path : Path.GetDirectoryName(path) ?? path;
-        try
-        {
-            var d = new DirectoryInfo(dir);
-            for (int i = 0; i < 10 && d != null; i++, d = d.Parent)
-                if (Directory.Exists(Path.Combine(d.FullName, ".git")) || File.Exists(Path.Combine(d.FullName, ".git"))) return d.FullName;
-        }
-        catch { }
-        var hit = recent.Where(r => dir.StartsWith(r.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) || string.Equals(dir, r.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                        .OrderByDescending(r => r.Length).FirstOrDefault();
-        return hit ?? dir;
     }
 
     // ================================================================ saved list

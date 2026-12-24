@@ -6,11 +6,10 @@ namespace Island.Lab.Island;
 /// <summary>
 /// Your real Claude plan limits — the 5-hour, weekly and Fable windows that <c>/usage</c> shows. Every Claude API
 /// response carries them, and Claude Code reports them as a <c>rate_limit_event</c> in stream-json output.
-/// We read them from agents the island runs, and otherwise from a tiny probe (Haiku, no tools, no MCP,
-/// no saved session ≈ 650 tokens, ~$0.001) at start, every 10 minutes, and when you open the dashboard.
+/// We read them from the copies the island runs for side questions, and otherwise from a tiny probe (Haiku, no tools,
+/// no MCP, no saved session, about 650 tokens), only when you click the card: nothing asks on its own.
 /// The Fable limit (<c>seven_day_overage_included</c>, "Fable limit" in Claude Code) only comes back on a Fable
-/// reply, so the probe asks Fable instead (~$0.01) when that number is stale: once at start, every 15 minutes while
-/// the dashboard is open, every 2 hours otherwise, and when you click the card. Agents on Fable keep it fresh for free.
+/// reply, so the probe asks Fable instead (~$0.01) when that number is stale.
 /// </summary>
 public sealed class ClaudeLimits
 {

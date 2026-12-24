@@ -13,7 +13,7 @@ namespace Island.Lab.Island;
 
 public enum AgentStatus { Idle, Working, NeedsYou, Done, Ended }
 public enum AgentKind { Terminal, Island }
-public enum TeamView { Grid, Focus, New }
+public enum TeamView { Grid, Focus }
 public enum TeamPanel { Activity, Plan, Files }
 
 /// <summary>One Claude agent, embodied as a coloured Bloub: a session running in your terminal, or one the island launched.</summary>
@@ -114,8 +114,8 @@ public sealed class Agent
 /// <summary>
 /// Your Claude agents as a team of coloured Bloubs (animation replicates agent-widget.mp4).
 /// Two kinds live together: sessions running in your terminal (read from Claude Code's session registry
-/// and transcripts) and agents the island launches itself (headless Claude, fully controllable).
-/// Views: grid → focus (live log, chat, plan, changes, actions, message box); plus "New agent".
+/// and transcripts) and the read-only copies your side questions start (headless Claude, fully controllable).
+/// Views: grid → focus (live log, chat, plan, changes, actions, message box).
 /// </summary>
 public sealed partial class AgentTeam
 {
@@ -138,58 +138,18 @@ public sealed partial class AgentTeam
     float _scrollMax;
 
     public readonly TextField Message = new("Message…");
-    public readonly TextField Task = new("What should it do?");
-    List<string> _recent = new();
-    string? _newFolder;
-    int _newMode;
-    static readonly (string? mode, string label)[] Modes = [(null, "Your default"), ("default", "Ask first"), ("plan", "Read-only"), ("acceptEdits", "Auto edits")];
-    /// <summary>Starters under the task box: a short label, and the task it writes.</summary>
-    static readonly (string label, string task)[] Templates =
-        [("Fix bugs", "Find and fix bugs"), ("Write tests", "Write tests for the main code"), ("Review my changes", "Review my recent changes"),
-         ("Explain the code", "Explain this codebase"), ("Make it faster", "Make it faster")];
-
-    // ---- files handed to an agent (dropped on Bloub, then "Ask Claude"; or dropped on the open form or console)
-
-    /// <summary>The files the new agent starts with (their paths go with its first task).</summary>
-    public readonly List<string> Attached = new();
-    /// <summary>A file hangs over the open form or console: "drop to attach".</summary>
+    /// <summary>A file hangs over the open console: "drop to attach".</summary>
     public bool DropHover;
     float _dropT;
-
-    /// <summary>Starters for a task about a file: a short label, and the task it writes.</summary>
-    static (string label, string task)[] FileTemplates(string path) => PocketItem.KindOf(path) switch
-    {
-        PocketKind.Image => [("Describe it", "Describe what is in this image"), ("Read the text in it", "Read out all the text in this image"), ("Build it", "Recreate what this image shows in code"), ("What's wrong here?", "This is a screenshot of a problem. Work out what is wrong and how to fix it")],
-        PocketKind.Folder => Templates,
-        PocketKind.Code => [("Explain it", "Explain what this file does"), ("Find bugs", "Find bugs in this file and fix them"), ("Review it", "Review this file and suggest improvements"), ("Write tests", "Write tests for this file")],
-        _ => [("Summarize it", "Summarize this file"), ("Key points", "Pull out the key points of this file"), ("Explain it", "Explain this file to me simply")],
-    };
-
-    (string label, string task)[] Starters => Attached.Count > 0 ? FileTemplates(Attached[0]) : Templates;
-
-    /// <summary>"Ask Claude" about files: the New agent form opens with them attached, in the project they belong to.</summary>
-    public void NewAgentWith(IslandModel m, List<string> paths)
-    {
-        if (paths.Count == 0) return;
-        SetView(TeamView.New);
-        Attached.Clear();
-        Attached.AddRange(paths.Take(8));
-        string folder = Pocket.ProjectFor(paths[0], _recent);
-        if (!_recent.Contains(folder, StringComparer.OrdinalIgnoreCase)) _recent.Insert(0, folder);
-        _newFolder = folder;
-        m.SetMode(Mode.Agents);
-        m.FocusField(Task);
-    }
 
     /// <summary>Files from the Pocket, waiting for you to pick who gets them: the team is shown, and a click on an agent hands them over.</summary>
     public readonly List<string> Giving = new();
 
-    /// <summary>"Give to an agent": your agents are shown, you pick one (with nobody there yet, a new one starts with the files).</summary>
+    /// <summary>"Give to an agent": your agents are shown, you pick one.</summary>
     public void GiveTo(IslandModel m, List<string> paths)
     {
         if (paths.Count == 0) return;
-        if (!Live.Any()) { NewAgentWith(m, paths); return; }
-        Attached.Clear();
+        if (!Live.Any()) { m.ShowToast("No Claude session open"); return; }
         m.OpenTeam();
         m.FocusField(null);
         Giving.Clear();
@@ -199,17 +159,11 @@ public sealed partial class AgentTeam
         foreach (var a in Live) a.HopAt = m.Clock + 0.3 + i++ * 0.08;
     }
 
-    /// <summary>Files dropped on the open widget: onto the form they join the new agent's files, onto a console they go into your message.</summary>
+    /// <summary>Files dropped on an open console go into your message.</summary>
     public void Attach(IslandModel m, string[] files)
     {
         if (files.Length == 0) return;
-        if (View == TeamView.New)
-        {
-            foreach (var f in files) if (Attached.Count < 8 && !Attached.Contains(f, StringComparer.OrdinalIgnoreCase)) Attached.Add(f);
-            if (_step is >= 1 and <= 3) Go(m, 0);   // (back to the first question: what should it do with them?)
-            m.FocusField(Task);
-        }
-        else if (View == TeamView.Focus && Selected is { } a)
+        if (View == TeamView.Focus && Selected is { } a)
         {
             if (Message.Text.Length > 0 && !Message.Text.EndsWith(' ')) Message.Insert(" ");
             Message.Insert(string.Join(" ", files.Select(f => $"\"{f}\"")) + " ");
@@ -224,12 +178,8 @@ public sealed partial class AgentTeam
     double _now;
     bool _greeted, _first = true;
 
-    /// <summary>Left edge (island DIPs) of the team in the pill: hovering right of it opens the team, left of it the dashboard.</summary>
-    public float PillTeamLeft = float.MaxValue;
-
     public int CountOf(AgentStatus s) => Live.Count(a => a.Status == s);
     public bool AnyNeeds => Live.Any(a => a.Status == AgentStatus.NeedsYou);
-    public Agent? FirstNeeding => Live.FirstOrDefault(a => a.Status == AgentStatus.NeedsYou);
 
     public string Summary
     {
@@ -247,7 +197,6 @@ public sealed partial class AgentTeam
     public (float W, float H, float R) Size => View switch
     {
         TeamView.Focus => (StageW, StageH + (SheetShown ? SheetGrow : 0), 50),   // (a little taller while a sheet is open)
-        TeamView.New => (FormW, FormH, 56),
         _ => (400, 352, 54),
     };
 
@@ -444,14 +393,6 @@ public sealed partial class AgentTeam
     static string DoneLine(Agent a) =>
         (a.Data.LastReply?.Split('\n').Select(l => l.Trim().Trim('*', '#', ' ')).FirstOrDefault(l => l.Length > 0) ?? a.Title ?? "Finished — ready for you");
 
-    /// <summary>Plays the "done" celebration for the first agent (Ctrl+Alt+D preview).</summary>
-    public void CelebrateDemo(IslandModel m)
-    {
-        var a = Live.FirstOrDefault();
-        if (a == null) { m.ShowInfo("No agents yet", "Start claude in a terminal"); return; }
-        m.PendingCelebration = (a, $"{a.Name} is done", DoneLine(a));
-    }
-
     /// <summary>As if the first session had just finished, through the same queue a real one goes through (demo word "finish").</summary>
     public void FinishDemo(IslandModel m)
     {
@@ -459,7 +400,7 @@ public sealed partial class AgentTeam
         if (a != null) m.Celebrate(a, $"{a.Name} is done", DoneLine(a));
     }
 
-    /// <summary>Plays "done" for the first session (Ctrl+Alt+G, Ctrl+Alt+D, the tray's preview, --done-demo): he goes out to your pointer and says it.</summary>
+    /// <summary>Plays "done" for the first session (dev: <c>ISLAND_DEMO=done</c>): he goes out to your pointer and says it.</summary>
     public void DoneDemo(IslandModel m)
     {
         var a = Live.FirstOrDefault();
@@ -487,10 +428,10 @@ public sealed partial class AgentTeam
         foreach (var o in Agents) if (o != a) { o.LookAt = new Vector2(a.X, a.Y); o.LookUntil = _now + 1.6; }
     }
 
-    // ================================================================ launching island agents
+    // ================================================================ side questions
 
-    /// <summary>Starts a new headless agent in <paramref name="folder"/> with a first task.</summary>
-    public Agent Launch(IslandModel m, string folder, string task, string? mode = null, string? resume = null, string? forkOf = null, IReadOnlyList<string>? files = null, bool focus = true)
+    /// <summary>Asks <paramref name="task"/> to a headless copy of the session <paramref name="resume"/>.</summary>
+    Agent Launch(IslandModel m, string folder, string task, string? mode, string? resume, string? forkOf)
     {
         var a = NewAgent(AgentKind.Island, "island-" + Guid.NewGuid().ToString("N")[..8]);
         a.Cwd = folder;
@@ -501,7 +442,7 @@ public sealed partial class AgentTeam
         a.X.Snap(IslandModel.CX); a.Y.Snap(m.Top + 150);
         if (Showcase.On)
         {
-            // (showcase mode starts nothing: the new one only looks busy, so the form can be tried and filmed without Claude Code)
+            // (showcase mode starts nothing: the new one only looks busy)
             a.Data.AddChat(true, task);
             a.Data.AddLog("Reading the project", "Read");
             a.Status = AgentStatus.Working;
@@ -510,10 +451,8 @@ public sealed partial class AgentTeam
         else try
         {
             a.Runner = new AgentRunner(folder, resume, fork: resume != null, permissionMode: mode);
-            // (files you attached go along as their paths: the agent reads them itself)
-            string with = files is { Count: > 0 } ? "\n\n" + (files.Count == 1 ? "The file: " : "The files:\n") + string.Join("\n", files) : "";
-            a.Runner.Send(task + with);
-            a.Data.AddChat(true, files is { Count: > 0 } ? $"{task}  ·  {string.Join(", ", files.Select(f => Path.GetFileName(f.TrimEnd('\\', '/'))))}" : task);
+            a.Runner.Send(task);
+            a.Data.AddChat(true, task);
             a.Status = AgentStatus.Working;
             a.BusySince = DateTime.UtcNow;
         }
@@ -523,7 +462,7 @@ public sealed partial class AgentTeam
             a.Status = AgentStatus.Ended;
         }
         Event(a, BloubState.Egg, BloubExpressionId.Excite, 1.3); // hatches
-        if (focus) Focus(a);   // (from the form it is sent off first: see AgentTeam.Form)
+        Focus(a);
         return a;
     }
 
@@ -557,7 +496,6 @@ public sealed partial class AgentTeam
     public void SetView(TeamView v, Agent? sel = null)
     {
         if (sel != null) Selected = sel;
-        if (v == TeamView.New) { _recent = Showcase.On ? Showcase.RecentProjects() : Shell.RecentProjects(); _newFolder ??= _recent.FirstOrDefault(); OpenForm(); }
         if (v == View) return;
         View = v;
         ViewTime = 0;
@@ -584,18 +522,6 @@ public sealed partial class AgentTeam
     public void Submit(IslandModel m, TextField f)
     {
         if (f == Message && Selected != null) { var t = Message.Text; Message.Clear(); Send(m, Selected, t); }
-        else if (f == Task || f == Keys) FormEnter(m);
-        else m.Tabs.Submit(m, f);
-    }
-
-    /// <summary>"+ New agent" from a project: the form opens with that folder picked.</summary>
-    public void NewAgentIn(IslandModel m, string folder)
-    {
-        SetView(TeamView.New);
-        if (!_recent.Contains(folder, StringComparer.OrdinalIgnoreCase)) _recent.Insert(0, folder);
-        _newFolder = folder;
-        m.SetMode(Mode.Agents);
-        m.FocusField(Task);
     }
 
     Agent? ByKey(string k) => int.TryParse(k.TrimStart('k'), out int key) ? Agents.FirstOrDefault(a => a.Key == key) : null;
@@ -609,16 +535,13 @@ public sealed partial class AgentTeam
             case "team":
                 switch (p[1])
                 {
-                    case "back" when View == TeamView.New && _step is >= 1 and <= 3: Go(m, _step - 1); break;   // (one question back)
-                    case "back": SetView(TeamView.Grid); m.FocusField(null); Attached.Clear(); break;
-                    case "home": Giving.Clear(); m.SetMode(Mode.Full); break;
-                    // (with a file waiting to be given: the new agent gets it)
-                    case "new" when Giving.Count > 0: { var files = Giving.ToList(); Giving.Clear(); NewAgentWith(m, files); break; }
-                    case "new": Attached.Clear(); SetView(TeamView.New); m.FocusField(Task); break;
+                    case "back": SetView(TeamView.Grid); m.FocusField(null); break;
+                    case "usage": Giving.Clear(); m.OpenPage("usage"); break;
+                    case "pocket": Giving.Clear(); m.OpenPage("pocket"); break;
                 }
                 return true;
             case "input":
-                m.FocusField(p[1] == "task" ? Task : Message);
+                m.FocusField(Message);
                 return true;
             case "send":
                 if (sel != null) { var t = Message.Text; Message.Clear(); Send(m, sel, t); }
@@ -667,21 +590,6 @@ public sealed partial class AgentTeam
                 else Event(sel, BloubState.Idle, BloubExpressionId.Triste, 1.4);
                 return true;
             }
-            case "new":
-                switch (p[1])
-                {
-                    case "folder": _newFolder = _recent[int.Parse(p[2])]; Chose(1, 1.0); break;
-                    case "mode": _newMode = int.Parse(p[2]); Chose(2, 0.9); break;
-                    case "next": FormEnter(m); break;
-                    case "step": Go(m, int.Parse(p[2])); break;
-                    case "other": Browse(m); break;
-                    case "open": if (_sent is { Gone: false } made) Focus(made); break;
-                    case "poke": _formHop.Velocity = -150; m.Bloub.Engine.Blink(m.Clock); break;
-                    case "tpl": Task.Set(Starters[Math.Clamp(int.Parse(p[2]), 0, Starters.Length - 1)].task); m.FocusField(Task); break;
-                    case "detach": if (int.TryParse(p[2], out int di) && di < Attached.Count) Attached.RemoveAt(di); break;
-                    case "launch": LaunchFromForm(m); break;
-                }
-                return true;
             case "file" when sel != null && int.TryParse(p[1], out int fi) && fi < sel.Data.Changes.Count:
                 Shell.OpenFile(sel.Data.Changes[fi].Path, sel.Cwd);
                 m.ShowToast($"Opening {Path.GetFileName(sel.Data.Changes[fi].Path)} in {Shell.EditorName}");
@@ -727,7 +635,7 @@ public sealed partial class AgentTeam
             {
                 bool ok = Terminal.Focus(a.Pid);
                 m.ShowToast(ok ? $"Switched to {a.Name}" : "Couldn't find its window");
-                if (ok) m.SetMode(m.Base);
+                if (ok) m.SetMode(Mode.Dormant);
                 break;
             }
             case "stop":
@@ -786,8 +694,6 @@ public sealed partial class AgentTeam
         bool dock = m.Mode == Mode.Full && !m.Welcoming; // docked in the dashboard header
         if (!widget && View != TeamView.Grid && m.Layers.Count == 1) { View = TeamView.Grid; ViewFade.Snap(1); Panel = TeamPanel.Activity; PanelT.Snap(1); }
         if (View == TeamView.Focus && Selected == null) View = TeamView.Grid;
-        Task.Placeholder = Attached.Count == 0 ? "Fix the failing tests…" :   // (he asks the question himself, beside it: here is an example)
-            Attached.Count == 1 ? $"What should it do with {Path.GetFileName(Attached[0].TrimEnd('\\', '/'))}?" : $"What should it do with these {Attached.Count} files?";
         if (!widget) DropHover = false;
         if (Giving.Count > 0 && (!widget || View != TeamView.Grid)) Giving.Clear();
         _dropT += ((DropHover ? 1 : 0) - _dropT) * MathF.Min(1, dt * 14);
@@ -801,11 +707,9 @@ public sealed partial class AgentTeam
         _greeted = greet;
         foreach (var a in Agents) if (_now >= a.HopAt) { a.Hop.Velocity = -150; a.HopAt = double.MaxValue; }
 
-        StepForm(m, dt, widget, left, top, cx);
         StepStage(m, dt, widget);
 
         var (offs, gridR) = GridLayout(live.Count);
-        PillTeamLeft = float.MaxValue;
         var (fc, fr) = FocusPose(left, top, w);
 
         foreach (var a in Agents)
@@ -826,12 +730,8 @@ public sealed partial class AgentTeam
                     case TeamView.Focus when a == Selected:
                         pos = fc; r = fr;
                         break;
-                    case TeamView.Focus:
+                    default:
                         pos = new(Selected!.X, Selected.Y); r = 0; alpha = 0; // absorbed into the selected one
-                        break;
-                    default: // New
-                        if (SentSpot(a, top, cx) is { } spot) { pos = spot; r = 17; }   // (the one just launched, in its row)
-                        else { pos = new(left + w - 52, top + 22); r = 0; alpha = 0; } // they all hop into the "+"
                         break;
                 }
             }
@@ -843,7 +743,6 @@ public sealed partial class AgentTeam
                 {
                     float spread = (m.Peeking ? 0.86f : 1) * (1 + 0.12f * m.HoverGrow.Value);
                     pos = new(left + w - (m.Peeking ? 16 : 20) - (shown - 1 - i) * 19 * spread, top + h / 2);
-                    PillTeamLeft = MathF.Max(cx + 10, MathF.Min(PillTeamLeft, pos.X - 9));
                     r = m.Peeking ? 6.2f : MiniR;
                     float sp = a.Status == AgentStatus.Working ? 3.4f : 1.8f;
                     pos.Y += (float)Math.Sin(_now * sp + i * 1.4f) * 1.1f;
@@ -1062,8 +961,8 @@ public sealed partial class AgentTeam
     // ================================================================ drawing: widget content
 
     const char IcChat = '', IcPlan = '', IcChanges = '', IcCopy = '', IcFolder = '', IcCode = '',
-        IcWindow = '', IcStop = '', IcTerminal = '', IcClose = '', IcSend = '', IcAdd = '',
-        IcHome = '', IcBack = '', IcRestart = '', IcCheck = '', IcRead = '', IcSearch = '', IcPeople = '', IcDot = '';
+        IcWindow = '', IcStop = '', IcTerminal = '', IcClose = '', IcSend = '',
+        IcUsage = '\uE9D2', IcPocket = '\uE7B8', IcBack = '', IcRestart = '', IcCheck = '', IcRead = '', IcSearch = '', IcPeople = '', IcDot = '';
 
     public void DrawScene(Canvas c, IslandModel m, float x0, float y0, float w, float h)
     {
@@ -1071,44 +970,41 @@ public sealed partial class AgentTeam
         var sel = Selected;
         var live = Live.ToList();
 
-        // Header: Bloub (the manager) at the left, title + status, buttons on the right. (The form has its own: he sits beside the question.)
-        if (View != TeamView.New) m.Hit("bloub", x0 + 6, y0 + 4, 40, 40);
+        // Header: Bloub (the manager) at the left, title + status, buttons on the right.
+        m.Hit("bloub", x0 + 6, y0 + 4, 40, 40);
         bool giving = View == TeamView.Grid && Giving.Count > 0;
         string title = giving ? "Give it to…" : View switch
         {
             TeamView.Focus when sel != null => sel.Name,
-            TeamView.New => "New agent",
             _ => "Claude Code",
         };
         float maxTitle = w - 48 - 150;
-        bool plain = View == TeamView.Grid;   // (the form and the stage write their own top line)
+        bool plain = View == TeamView.Grid;   // (the stage writes its own top line)
         if (plain) c.Text(title, x0 + 48, y0 + 11, 14, WhiteA(0.92f * vf), FontWeight.SemiBold, 0, maxTitle);
         string sub = giving ? Giving.Count == 1 ? Path.GetFileName(Giving[0].TrimEnd('\\', '/')) : $"{Giving.Count} files" : View switch
         {
             TeamView.Focus when sel != null => sel.StatusText,
-            TeamView.New => "runs in the background",
             _ => Summary,
         };
-        var subCol = giving ? Rgba(0xD97757) : View == TeamView.Focus && sel != null ? Rgba(sel.StatusColor) : View != TeamView.New && AnyNeeds ? Rgba(0xFF9F0A) : WhiteA(0.45f);
+        var subCol = giving ? Rgba(0xD97757) : View == TeamView.Focus && sel != null ? Rgba(sel.StatusColor) : AnyNeeds ? Rgba(0xFF9F0A) : WhiteA(0.45f);
         float tw0 = MathF.Min(c.Measure(title, 14, FontWeight.SemiBold), maxTitle);
         if (plain) c.Text(sub, x0 + 48 + tw0 + 8, y0 + 13, 12, WithA(subCol, subCol.A * vf), FontWeight.Regular, 0, w - 48 - tw0 - 130);
 
         float bx = x0 + w - 30;
         if (View == TeamView.Focus) IconButton(c, m, "team:back", bx, y0 + 22, IcBack);
-        else if (View != TeamView.New)
+        else
         {
-            IconButton(c, m, "team:home", bx, y0 + 22, IcHome);
-            IconButton(c, m, "team:new", bx - 36, y0 + 22, IcAdd, Rgba(0xBF5AF2));
+            IconButton(c, m, "team:usage", bx, y0 + 22, IcUsage);
+            if (m.Pocket.Count > 0) IconButton(c, m, "team:pocket", bx - 36, y0 + 22, IcPocket);
         }
 
         switch (View)
         {
             case TeamView.Grid: Grid(c, m, live, x0, y0, w, h, vf); break;
-            case TeamView.New: NewForm(c, m, x0, y0, w, h, vf); break;
             case TeamView.Focus when sel != null: StageBody(c, m, sel, x0, y0, w, h, vf); break;
         }
 
-        // a file hangs over the form or the console: it is for this agent
+        // a file hangs over the console: it is for this agent
         if (_dropT > 0.01f && View != TeamView.Grid)
         {
             float k = _dropT, inset = 10 + (1 - k) * 8;
@@ -1118,9 +1014,9 @@ public sealed partial class AgentTeam
             float my = y0 + 48 + (h - 48 - inset) / 2, bob = (float)Math.Sin(m.Clock * 3.2f) * 3;
             c.Circle(x0 + w / 2, my - 26 + bob, 22, WithA(accent, 0.9f * k));
             c.Icon('\uE723', x0 + w / 2, my - 26 + bob, 17, WhiteA(k));
-            string to = View == TeamView.New ? "Drop to give it to the new agent" : sel != null ? $"Drop to attach it to your message to {sel.Name}" : "Drop to attach";
+            string to = sel != null ? $"Drop to attach it to your message to {sel.Name}" : "Drop to attach";
             c.Text(to, x0 + w / 2, my + 12, 14, WhiteA(0.95f * k), FontWeight.SemiBold, 0.5f, w - 60);
-            c.Text(View == TeamView.New ? "It starts with this file" : "Its path goes into the message box", x0 + w / 2, my + 36, 12, WhiteA(0.5f * k), FontWeight.Regular, 0.5f);
+            c.Text("Its path goes into the message box", x0 + w / 2, my + 36, 12, WhiteA(0.5f * k), FontWeight.Regular, 0.5f);
         }
     }
 
@@ -1129,8 +1025,7 @@ public sealed partial class AgentTeam
         if (live.Count == 0)
         {
             c.Text("No agents yet", x0 + w / 2, y0 + 118, 16, WhiteA(0.9f * vf), FontWeight.SemiBold, 0.5f);
-            c.Text("Start `claude` in a terminal, or launch one from here", x0 + w / 2, y0 + 144, 12, WhiteA(0.45f * vf), FontWeight.Regular, 0.5f);
-            BigButton(c, m, "team:new", "New agent", IcAdd, x0 + w / 2 - 90, y0 + 190, 180, 44, Rgba(0xBF5AF2), vf);
+            c.Text("Start `claude` in a terminal and it shows up here", x0 + w / 2, y0 + 144, 12, WhiteA(0.45f * vf), FontWeight.Regular, 0.5f);
             return;
         }
         foreach (var a in live)
@@ -1144,7 +1039,7 @@ public sealed partial class AgentTeam
             c.Text(tag, a.X - (tw - 18) / 2, ty + 3.5f, 11.5f, WhiteA((hov ? 0.92f : 0.6f) * vf), FontWeight.SemiBold, 0, 200);
         }
         if (Giving.Count > 0)
-            c.Text("Click the agent that should get it  ·  + starts a new one with it", x0 + w / 2, y0 + h - 25, 11.5f, WhiteA(0.5f * vf), FontWeight.Regular, 0.5f, w - 40);
+            c.Text("Click the agent that should get it", x0 + w / 2, y0 + h - 25, 11.5f, WhiteA(0.5f * vf), FontWeight.Regular, 0.5f, w - 40);
     }
 
     static char StepIcon(string? tool) => tool switch
@@ -1289,6 +1184,8 @@ public sealed partial class AgentTeam
 
     static readonly uint Accent = 0xBF5AF2;
 
+    static Color4 Mix(Color4 a, uint b, float t) { var o = Rgba(b); return new(a.R * t + o.R * (1 - t), a.G * t + o.G * (1 - t), a.B * t + o.B * (1 - t), 1); }
+
     // ---------------------------------------------------------------- controls
 
     void IconButton(Canvas c, IslandModel m, string id, float x, float y, char icon, Color4? tint = null)
@@ -1296,15 +1193,6 @@ public sealed partial class AgentTeam
         bool hov = m.Hit(id, x - 15, y - 15, 30, 30);
         c.Circle(x, y, 15, tint is { } t ? WithA(t, hov ? 0.55f : 0.32f) : WhiteA(hov ? 0.2f : 0.1f));
         c.Icon(icon, x, y, 13, WhiteA(0.9f));
-    }
-
-    void BigButton(Canvas c, IslandModel m, string id, string label, char icon, float x, float y, float w, float h, Color4 fill, float k)
-    {
-        bool hov = m.Hit(id, x, y, w, h);
-        c.Round(x, y, w, h, h / 2, WithA(fill, (hov ? 1 : 0.85f) * k));
-        float lw = c.Measure(label, 14, FontWeight.SemiBold);
-        c.Icon(icon, x + w / 2 - lw / 2 - 10, y + h / 2, 13, WhiteA(k));
-        c.Text(label, x + w / 2 + 10, y + h / 2 - 10, 14, WhiteA(k), FontWeight.SemiBold, 0.5f);
     }
 
     /// <summary>A one-line text box; Enter submits, Esc leaves. Long text scrolls to keep the caret visible.</summary>

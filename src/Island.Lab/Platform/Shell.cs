@@ -155,43 +155,6 @@ public static class Shell
         catch (Exception ex) { Diag.Log($"start {exe}: {ex.Message}"); }
     }
 
-    /// <summary>When each recent project was last used (filled by <see cref="RecentProjects"/>).</summary>
-    public static readonly Dictionary<string, DateTime> ProjectUsed = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Recent project folders you used Claude Code in (from ~/.claude/history.jsonl), newest first.</summary>
-    public static List<string> RecentProjects(int max = 8)
-    {
-        var list = new List<string>();
-        try
-        {
-            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "history.jsonl");
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            long start = Math.Max(0, fs.Length - 512 * 1024);
-            fs.Seek(start, SeekOrigin.Begin);
-            using var sr = new StreamReader(fs);
-            var lines = sr.ReadToEnd().Split('\n');
-            for (int i = lines.Length - 1; i >= 0 && list.Count < max; i--)
-            {
-                int k = lines[i].IndexOf("\"project\":\"", StringComparison.Ordinal);
-                if (k < 0) continue;
-                try
-                {
-                    using var doc = System.Text.Json.JsonDocument.Parse(lines[i]);
-                    var p = doc.RootElement.GetProperty("project").GetString();
-                    if (p != null && Directory.Exists(p) && !list.Contains(p, StringComparer.OrdinalIgnoreCase))
-                    {
-                        list.Add(p);
-                        if (doc.RootElement.TryGetProperty("timestamp", out var ts) && ts.ValueKind == System.Text.Json.JsonValueKind.Number && ts.TryGetInt64(out long ms))
-                            ProjectUsed[p] = DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime;
-                    }
-                }
-                catch { }
-            }
-        }
-        catch (Exception ex) { Diag.Log("recent projects: " + ex.Message); }
-        return list;
-    }
-
     // ---------------------------------------------------------------- things to do with a file
 
     /// <summary>Puts the files themselves on the clipboard: Ctrl+V in a folder, a chat or an e-mail pastes them.</summary>

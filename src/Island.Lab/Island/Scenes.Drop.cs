@@ -85,7 +85,6 @@ public static partial class Scenes
         if (e > 0.01f) DropName(c, items, cx, y0 + 174 + (1 - e) * 10, w - 70, e);
         string hint = items[0].Kind switch
         {
-            PocketKind.Text => "Let go and I'll save it to your Notes",
             PocketKind.Link => "Let go and I'll keep the link",
             _ => items.Count > 1 ? "Let go and I'll hold them" : "Let go and I'll hold it",
         };
@@ -110,9 +109,9 @@ public static partial class Scenes
 
         // ---- its tile and name (where they were while you held it), then what it is
         DropName(c, items, cx, y0 + 174, w - 70, 1);
-        bool kept = items.Any(i => !i.Demo && i.Kind != PocketKind.Text);
+        bool kept = items.Any(i => !i.Demo);
         string meta = items.Count > 1 ? c.Fit(string.Join(", ", items.Select(i => i.Name)), 12.5f, FontWeight.Regular, w - 80)
-                    : first.Meta + (first.Kind == PocketKind.Text ? " · saved to Notes" : kept ? " · in your Pocket" : "");
+                    : first.Meta + (kept ? " · in your Pocket" : "");
         c.Text(meta, cx, y0 + 203, 12.5f, WhiteA(0.46f), FontWeight.Regular, 0.5f);
 
         // ---- top right: forget it (he keeps everything unless told otherwise)
@@ -138,9 +137,9 @@ public static partial class Scenes
             c.Text(note.Text, nx + 28, cy + 5 + (1 - u) * 5, 13.5f, WhiteA(0.92f * a * u), FontWeight.SemiBold);
             return;
         }
-        // Claude first, then the everyday things, and "More": the same file, big, in the Pocket
+        // your agents first, then the everyday things, and "More": the same file, big, in the Pocket
         var acts = new List<PocketAction>();
-        if (Pocket.Claude(items) is { Length: > 0 } ai) acts.Add(ai[0] with { Label = ai[0].Id == "ask" ? "Give to agent" : ai[0].Label });
+        if (Pocket.Give(items, m.Team.Count > 0) is { } give) acts.Add(give with { Label = "Give to agent" });
         foreach (var act in Pocket.Actions(items)) if (acts.Count < (kept ? 3 : 4)) acts.Add(act);
         if (kept) acts.Add(new PocketAction("more", "More", '\uE712', 0xAEAEB2));
         const float TW = 100, TH = 56, Gap = 8;

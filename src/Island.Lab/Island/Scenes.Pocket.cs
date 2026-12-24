@@ -9,9 +9,8 @@ namespace Island.Lab.Island;
 
 /// <summary>
 /// The Pocket tab: on the left everything Bloub holds, on the right the one you are pointing at, big: the file
-/// itself as Windows shows it (drag it out into any window), what it is, where it lives, one wide button for
-/// Claude that splits like a drop into the three things Claude can do with it, and under it the four everyday
-/// things: open it, copy it, copy its path, show it in its folder.
+/// itself as Windows shows it (drag it out into any window), what it is, where it lives, one wide button to
+/// hand it to one of your agents, and under it the four everyday things: open it, copy it, copy its path, show it in its folder.
 /// </summary>
 public static partial class Scenes
 {
@@ -111,10 +110,10 @@ public static partial class Scenes
         float lift = Math.Clamp(pk.PreHover.Value, 0, 1.2f), lc = MathF.Min(1, lift);
         var (_, col) = it.Look;
         bool can = it.OnDisk && !it.Demo && !it.Missing;
-        var claude = it.Missing ? [] : Pocket.Claude([it]);
+        var give = it.Missing ? null : Pocket.Give([it], m.Team.Count > 0);
         var acts = it.Missing ? [] : Pocket.Actions([it]);
         int n = Math.Min(acts.Length, 4);
-        float drop = claude.Length > 0 ? 0 : 24;      // (no Claude button: the file is bigger and everything sits lower)
+        float drop = give != null ? 0 : 24;      // (no agent to give it to: the file is bigger and everything sits lower)
         float sy = y + 60 + drop * 0.5f;
 
         c.Round(x, y, w, h, 22, WhiteA(0.055f));
@@ -202,28 +201,24 @@ public static partial class Scenes
         }
         if (wide) return;
 
-        // ---- Claude: one wide button that splits into the three things it can do with this
+        // ---- one wide button: hand it to an agent
         const float Gap = 8, TH = 56, BarH = 46;
         float by0 = y + 190 + drop;
-        if (claude.Length > 0)
+        if (give is { } g)
         {
-            ClaudeBar(c, m, claude, x + 14, by0, w - 28, BarH, pk.AskT.Value, since - 0.06f);
+            GiveBar(c, m, g, x + 14, by0, w - 28, BarH, since - 0.06f);
             by0 += BarH + Gap;
         }
         // ---- and the everyday things
         float tw = (w - 28 - Gap * 3) / 4, rx0 = cx - (n * tw + (n - 1) * Gap) / 2;
         for (int i = 0; i < n; i++)
             ActionTile(c, m, "pk:do:" + acts[i].Id, acts[i], rx0 + i * (tw + Gap), by0, tw, TH, since - 0.12f - i * 0.045f, 1);
-        if (claude.Length == 0 && n > 0 && can)
+        if (give == null && n > 0 && can)
             c.Text("Drag the file out to drop it into any window", cx, y + h - 27, 11.5f, WhiteA(0.28f * al), FontWeight.Regular, 0.5f);
     }
 
-    /// <summary>
-    /// The Claude button. Closed: one wide pill. Pressed, it pulls apart like one drop into three (necks of the same
-    /// colour stretch between them, thin, and let go), one for each thing Claude can do with the file.
-    /// <paramref name="t"/>: 0 closed … 1 apart (a spring: it goes a little past and settles).
-    /// </summary>
-    static void ClaudeBar(Canvas c, IslandModel m, PocketAction[] opts, float x, float y, float w, float h, float t, float since)
+    /// <summary>The wide coral button. Pops in.</summary>
+    static void GiveBar(Canvas c, IslandModel m, PocketAction act, float x, float y, float w, float h, float since)
     {
         float u = Math.Clamp(since / 0.4f, 0, 1);
         if (u <= 0) return;
@@ -231,84 +226,14 @@ public static partial class Scenes
         var was = c.Transform;
         c.Transform = Matrix3x2.CreateScale(0.9f + 0.1f * PopIn(u), new Vector2(x + w / 2, y + h / 2)) * was;
         if (a < 0.995f) c.PushLayer(a);
-        var coral = Rgba(ClaudeCoral);
-        int n = opts.Length;
-        float open = n > 1 ? Math.Clamp(t, 0, 1.25f) : 0;
-
-        if (open < 0.004f)
-        {
-            // one button
-            string id = n > 1 ? "pk:do:claude" : "pk:do:" + opts[0].Id;
-            bool hov = m.Hit(id, x, y, w, h);
-            c.Round(x, y, w, h, h / 2, coral);
-            if (hov) c.Round(x, y, w, h, h / 2, WhiteA(0.12f));
-            string label = n > 1 ? "Give it to Claude" : opts[0].Label;
-            float lw = c.Measure(label, 14, FontWeight.SemiBold), gx = x + (w - (26 + lw)) / 2;
-            MiniBloub(c, gx + 9, y + h / 2, 9, 1);
-            c.Text(label, gx + 26, y + h / 2 - 14 * 0.72f, 14, White, FontWeight.SemiBold);
-            // (three small drops: there is more than one thing behind it)
-            if (n > 1) for (int i = 0; i < 3; i++) c.Circle(x + w - 36 + i * 8 + (hov ? i * 1.2f : 0), y + h / 2, 2.2f, WhiteA(hov ? 0.95f : 0.6f));
-        }
-        else
-        {
-            // they pull further apart than they will rest (the bridge between them stretches), then ease back
-            float gap = 8 * open + 11 * MathF.Sin(MathF.PI * MathF.Min(1, open)), pw = (w - gap * (n - 1)) / n;
-            float pinch = MathF.Pow(Math.Clamp(open / 0.9f, 0, 1), 1.5f);
-            // the necks: full height while the drops still touch, then thinner and thinner until they let go
-            if (pinch < 0.995f)
-                for (int i = 0; i < n - 1; i++)
-                {
-                    float right = x + (i + 1) * pw + i * gap;
-                    Neck(c, right - h / 2, right + gap + h / 2, y, h, pinch, coral);
-                }
-            bool live = open > 0.6f;
-            if (!live) m.Hit("pk:do:claude", x, y, w, h);
-            float closedA = 1 - Math.Clamp(open / 0.3f, 0, 1);
-            for (int i = 0; i < n; i++)
-            {
-                float px = x + i * (pw + gap);
-                bool hov = live && m.Hit("pk:do:" + opts[i].Id, px, y, pw, h);
-                c.Round(px, y, pw, h, h / 2, coral);
-                if (hov) c.Round(px, y, pw, h, h / 2, WhiteA(0.14f));
-                float la = Math.Clamp((open - 0.42f - i * 0.05f) / 0.35f, 0, 1);
-                if (la < 0.01f) continue;
-                string label = opts[i].Label;
-                float lw = c.Measure(label, 12.5f, FontWeight.SemiBold), gx = px + (pw - (22 + lw)) / 2, cy = y + h / 2 + (1 - la) * 4;
-                if (opts[i].Claude) MiniBloub(c, gx + 7, cy, 7, la);
-                else c.Icon(opts[i].Icon, gx + 7, cy, 13, WhiteA(la));
-                c.Text(label, gx + 22, cy - 12.5f * 0.72f, 12.5f, WhiteA(la), FontWeight.SemiBold);
-            }
-            if (closedA > 0.01f)
-            {
-                const string label = "Give it to Claude";
-                float lw = c.Measure(label, 14, FontWeight.SemiBold), gx = x + (w - (26 + lw)) / 2;
-                MiniBloub(c, gx + 9, y + h / 2, 9, closedA);
-                c.Text(label, gx + 26, y + h / 2 - 14 * 0.72f, 14, WhiteA(closedA), FontWeight.SemiBold);
-            }
-        }
+        bool hov = m.Hit("pk:do:" + act.Id, x, y, w, h);
+        c.Round(x, y, w, h, h / 2, Rgba(ClaudeCoral));
+        if (hov) c.Round(x, y, w, h, h / 2, WhiteA(0.12f));
+        float lw = c.Measure(act.Label, 14, FontWeight.SemiBold), gx = x + (w - (26 + lw)) / 2;
+        MiniBloub(c, gx + 9, y + h / 2, 9, 1);
+        c.Text(act.Label, gx + 26, y + h / 2 - 14 * 0.72f, 14, White, FontWeight.SemiBold);
         if (a < 0.995f) c.PopLayer();
         c.Transform = was;
-    }
-
-    /// <summary>What joins two drops as they part: a bridge whose waist thins (pinch 0: as tall as they are; 1: gone).</summary>
-    static void Neck(Canvas c, float x0, float x1, float y, float h, float pinch, Color4 col)
-    {
-        float midX = (x0 + x1) / 2, dip = h * pinch;
-        c.Custom(x0, y, x1 - x0, h, (ulong)HashCode.Combine(pinch, col), (ctx, brush) =>
-        {
-            using var geo = c.Factory.CreatePathGeometry();
-            using (var sink = geo.Open())
-            {
-                sink.BeginFigure(new Vector2(x0, y), FigureBegin.Filled);
-                sink.AddQuadraticBezier(new QuadraticBezierSegment { Point1 = new Vector2(midX, y + dip), Point2 = new Vector2(x1, y) });
-                sink.AddLine(new Vector2(x1, y + h));
-                sink.AddQuadraticBezier(new QuadraticBezierSegment { Point1 = new Vector2(midX, y + h - dip), Point2 = new Vector2(x0, y + h) });
-                sink.EndFigure(FigureEnd.Closed);
-                sink.Close();
-            }
-            brush.Color = col;
-            ctx.FillGeometry(geo, brush);
-        });
     }
 
     /// <summary>One everyday thing to do, as a tile: its icon in its own colour, its name under it. Pops in.</summary>
@@ -361,13 +286,6 @@ public static partial class Scenes
             if (it.ImageUrl is { } img && Picture(c, img, cx, cy, maxW, maxH, 12, null)) return;
             if (it.IconUrl is { } fav && Picture(c, fav, cx, cy, icon * 0.86f, icon * 0.86f, icon * 0.19f, null)) return;
         }
-        else if (it.Kind == PocketKind.Text)
-        {
-            var (g, col) = it.Look;
-            c.Round(cx - icon / 2, cy - icon / 2, icon, icon, icon * 0.28f, Rgba(col, 0.24f));
-            c.Icon(g, cx, cy, icon * 0.44f, Rgba(col));
-            return;
-        }
         if (real && it.OnDisk)
         {
             if (it.Kind != PocketKind.Folder && Picture(c, Images.Thumb + it.Path, cx, cy, maxW, maxH, 10, it.Ext)) return;
@@ -406,12 +324,9 @@ public static partial class Scenes
     {
         bool real = !it.Demo && !it.Missing;
         if (it.Kind == PocketKind.Image && real && c.Image(Images.Local + it.Path, x, y, s, s, s * 0.28f, a)) return;
-        if (it.Kind != PocketKind.Text)
-        {
-            string? url = it.Kind == PocketKind.Link ? it.IconUrl : real && it.OnDisk ? Images.Icon + it.Path : null;
-            if (url != null && Small(c, url, x, y, s, it.Kind == PocketKind.Link ? s * 0.2f : 0, a)) return;
-            if (Small(c, Images.Kind + it.KindName, x, y, s, 0, a)) return;
-        }
+        string? url = it.Kind == PocketKind.Link ? it.IconUrl : real && it.OnDisk ? Images.Icon + it.Path : null;
+        if (url != null && Small(c, url, x, y, s, it.Kind == PocketKind.Link ? s * 0.2f : 0, a)) return;
+        if (Small(c, Images.Kind + it.KindName, x, y, s, 0, a)) return;
         var (icon, col) = it.Look;
         c.Round(x, y, s, s, s * 0.28f, Rgba(col, 0.24f * a));
         c.Icon(icon, x + s / 2, y + s / 2, s * 0.44f, Rgba(col, a));

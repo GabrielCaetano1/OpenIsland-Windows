@@ -4,13 +4,13 @@ using Microsoft.Win32;
 namespace Island.Lab.Platform;
 
 /// <summary>
-/// The Bloub icon in the taskbar's notification area: click opens the dashboard, right-click shows a menu
-/// (open, agents, usage, start with Windows, quit). Survives Explorer restarts (TaskbarCreated).
+/// The Bloub icon in the taskbar's notification area: click opens your agents, right-click shows a menu
+/// (agents, usage, start with Windows, quit). Survives Explorer restarts (TaskbarCreated).
 /// </summary>
 public sealed class Tray : IDisposable
 {
     public const uint WM_TRAY = 0x8002; // WM_APP + 2
-    public enum Command { None, Open = 1, Agents, Usage, Startup, Quit, Preview, Intro, File }
+    public enum Command { None, Agents = 1, Usage, Startup, Quit }
 
     readonly nint _hwnd, _icon;
     readonly uint _taskbarCreated;
@@ -52,7 +52,7 @@ public sealed class Tray : IDisposable
         if (msg != WM_TRAY) return Command.None;
         switch ((uint)(lParam & 0xFFFF))
         {
-            case 0x0202: return Command.Open;           // WM_LBUTTONUP
+            case 0x0202: return Command.Agents;           // WM_LBUTTONUP
             case 0x0205: case 0x007B: return Menu();    // WM_RBUTTONUP / WM_CONTEXTMENU
         }
         return Command.None;
@@ -61,14 +61,9 @@ public sealed class Tray : IDisposable
     Command Menu()
     {
         var menu = CreatePopupMenu();
-        AppendMenuW(menu, 0, (nuint)Command.Open, "Open dashboard");
         AppendMenuW(menu, 0, (nuint)Command.Agents, "Agents");
         AppendMenuW(menu, 0, (nuint)Command.Usage, "Usage && limits");
         AppendMenuW(menu, 0x800 /* MF_SEPARATOR */, 0, null);
-        AppendMenuW(menu, 0, (nuint)Command.Preview, "Play the \"done\" animation");
-        AppendMenuW(menu, 0, (nuint)Command.Intro, "Replay the intro");
-        AppendMenuW(menu, 0, (nuint)Command.File, "Preview a file drop");
-        AppendMenuW(menu, 0x800, 0, null);
         AppendMenuW(menu, StartsWithWindows ? 0x8u /* MF_CHECKED */ : 0, (nuint)Command.Startup, "Start with Windows");
         AppendMenuW(menu, 0x800, 0, null);
         AppendMenuW(menu, 0, (nuint)Command.Quit, "Quit Dynamic Island");

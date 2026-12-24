@@ -6,7 +6,7 @@ namespace Island.Lab;
 /// <summary>
 /// Compiles the island's code ahead of its first use, quietly, on a background thread.
 /// .NET compiles each method the first time it runs. For a screen you open for the first time since the
-/// island started (the tab library, the "describe a tab" line, an agent's console…) that is hundreds of
+/// island started (your usage, the Pocket, an agent's console…) that is hundreds of
 /// methods at once, on the thread that draws: the very first entrance of every screen stuttered. Doing it
 /// here costs a second or two of idle processor after start-up and the entrances find their code ready.
 /// </summary>

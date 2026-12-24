@@ -24,17 +24,13 @@ internal static unsafe partial class Native
     public const uint WM_RBUTTONUP = 0x0205;
     public const uint WM_MOUSEWHEEL = 0x020A;
     public const uint WM_KEYDOWN = 0x0100;
-    public const uint WM_APP_SHOW = 0x8001; // WM_APP + 1: "open the dashboard" (sent by a second launch)
+    public const uint WM_APP_SHOW = 0x8001; // WM_APP + 1: "open your agents" (sent by a second launch)
     public const uint WM_CHAR = 0x0102;
     public const uint WM_ACTIVATE = 0x0006;
-    public const uint WM_HOTKEY = 0x0312;
     public const uint WM_DPICHANGED = 0x02E0;
     public const uint WM_TIMER = 0x0113;
-    public const uint WM_APP_DONE = 0x8004; // WM_APP + 4: "show done in the island" (sent by IslandLab --done-demo)
-    public const uint WM_APP_FILE = 0x8003; // WM_APP + 3 (+ 2 is the tray icon): "play the file animation" (sent by `IslandLab --file-demo`)
     public const int MA_NOACTIVATE = 3;
     public const uint PM_REMOVE = 0x1;
-    public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_NOREPEAT = 0x4000;
 
     public static readonly nint HWND_TOPMOST = -1;
     public const uint SWP_NOMOVE = 0x2, SWP_NOSIZE = 0x1, SWP_NOACTIVATE = 0x10;
@@ -92,7 +88,6 @@ internal static unsafe partial class Native
     [DllImport("user32")] public static extern nint GetWindowLongPtrW(nint hwnd, int index);
     [DllImport("user32")] public static extern nint SetWindowLongPtrW(nint hwnd, int index, nint value);
     [DllImport("user32")] public static extern bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
-    [DllImport("user32")] public static extern bool RegisterHotKey(nint hwnd, int id, uint mods, uint vk);
     [DllImport("user32")] public static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32")] public static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32")] public static extern nint GetForegroundWindow();
@@ -131,23 +126,6 @@ internal static unsafe partial class Native
     [DllImport("user32")] public static extern bool IsIconic(nint hwnd);
     [DllImport("user32")] public static extern nint SetCursor(nint cursor);
     [DllImport("user32")] public static extern bool IsWindowVisible(nint hwnd);
-
-    // AppBar: reserves a strip of the screen so maximized windows don't cover it.
-    public const uint ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3;
-    public const uint ABE_TOP = 1;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct APPBARDATA
-    {
-        public uint cbSize;
-        public nint hWnd;
-        public uint uCallbackMessage;
-        public uint uEdge;
-        public RECT rc;
-        public nint lParam;
-    }
-
-    [DllImport("shell32")] public static extern nuint SHAppBarMessage(uint msg, ref APPBARDATA data);
 
     public static string ClassName(nint hwnd)
     {

@@ -9,9 +9,8 @@ using static Island.Lab.Platform.Native;
 namespace Island.Lab;
 
 /// <summary>
-/// Island Lab — the motion prototype. A transparent, click-through, always-on-top overlay at the
-/// top-center of the primary monitor, rendered at the display's refresh rate.
-/// Ctrl+Alt+1..9 switch states, Ctrl+Alt+0 toggles slow motion, Ctrl+Alt+Q quits.
+/// The island: a transparent, click-through, always-on-top overlay at the top-center of the primary
+/// monitor, rendered at the display's refresh rate. It registers no keyboard shortcuts.
 /// </summary>
 static class Program
 {
@@ -24,7 +23,6 @@ static class Program
     static WndProc? _proc;
     static Vector2 _cursor;
     static bool _clickThrough = true;
-    static char _retractKey = '?';
 
     static Mutex? _single;
     static Tray? _tray;
@@ -34,22 +32,7 @@ static class Program
     {
         // (the installer's hooks: first run after install, after an update, uninstall. Does nothing otherwise.)
         Velopack.VelopackApp.Build().Run();
-        // `IslandLab --check-tab <recipe.json | id>`: fetch a custom tab's data once, print what it would show, exit
         var argv = Environment.GetCommandLineArgs();
-        if (Array.IndexOf(argv, "--check-tab") is > 0 and var ci) { Environment.ExitCode = CustomTabs.Check(argv.ElementAtOrDefault(ci + 1)); return; }
-        // `IslandLab --build-tab "<what to keep an eye on>"`: build a tab with Claude Code, print its progress and recipe (saves nothing)
-        if (Array.IndexOf(argv, "--build-tab") is > 0 and var bi)
-        {
-            string? change = Array.IndexOf(argv, "--change") is > 0 and var changeAt ? argv.ElementAtOrDefault(changeAt + 1) : null;
-            Environment.ExitCode = TabBuilder.Cli(argv.ElementAtOrDefault(bi + 1) ?? "", change);
-            return;
-        }
-        // `IslandLab --pick-folder <start folder> <result file>`: Windows' folder window by itself (dev: the New agent form's "Other folder…")
-        if (Array.IndexOf(argv, "--pick-folder") is > 0 and var pf)
-        {
-            File.WriteAllText(argv.ElementAtOrDefault(pf + 2) ?? "pick.txt", FolderPick.SelfTest(argv.ElementAtOrDefault(pf + 1)));
-            return;
-        }
         // `IslandLab --done-check <result file> [samples a second]`: the film's Finished as it is now played, sample by sample (dev: no pose may be held)
         if (Array.IndexOf(argv, "--done-check") is > 0 and var dc)
         {
@@ -64,8 +47,7 @@ static class Program
         if (!first)
         {
             var other = FindWindowW("IslandLabWindow", "Island");
-            // `IslandLab --file-demo`: the running island plays the file animation (as if a file had been dropped on it)
-            if (other != 0) PostMessageW(other, Array.IndexOf(argv, "--file-demo") > 0 ? WM_APP_FILE : Array.IndexOf(argv, "--done-demo") > 0 ? WM_APP_DONE : WM_APP_SHOW, 0, 0);
+            if (other != 0) PostMessageW(other, WM_APP_SHOW, 0, 0);
             return;
         }
         timeBeginPeriod(1);
@@ -111,18 +93,7 @@ static class Program
         ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
         _tray = new Tray(_hwnd);
 
-        for (uint i = 0; i <= 9; i++) RegisterHotKey(_hwnd, (int)i, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x30 + i);
-        RegisterHotKey(_hwnd, 100, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q');
-        RegisterHotKey(_hwnd, 101, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'B');
-        RegisterHotKey(_hwnd, 103, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'W');
-        RegisterHotKey(_hwnd, 104, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'A');
-        RegisterHotKey(_hwnd, 105, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D'); // preview the "done" celebration
-        Diag.Log("hotkey Ctrl+Alt+G (done, in the island): " + RegisterHotKey(_hwnd, 107, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'G'));
-        Diag.Log("hotkey Ctrl+Alt+F (file animation): " + RegisterHotKey(_hwnd, 106, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'F'));
-        // Auto-retract: first free key wins (Ctrl+Alt+R is often taken by other apps).
-        foreach (char k in "HRJ")
-            if (RegisterHotKey(_hwnd, 102, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, k)) { _retractKey = k; break; }
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => { SetReserved(false); _model.Team.Dispose(); _tray?.Dispose(); Disk.Flush(); };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => { _model.Team.Dispose(); _tray?.Dispose(); Disk.Flush(); };
 
         using var pacer = new Pacer();
         // the loop must wake on every vblank even when other apps keep the CPU busy; it uses little time per tick
@@ -143,7 +114,7 @@ static class Program
             if (Perf && tick && pacer.Late > 1) _pLate++;
             while (PeekMessageW(out var msg, 0, 0, 0, PM_REMOVE))
             {
-                if (msg.message == WM_QUIT) { SetReserved(false); _model.Team.Dispose(); _tray?.Dispose(); return; }
+                if (msg.message == WM_QUIT) { _model.Team.Dispose(); _tray?.Dispose(); return; }
                 TranslateMessage(ref msg);
                 DispatchMessageW(ref msg);
             }
@@ -161,19 +132,13 @@ static class Program
             double now = clock.Elapsed.TotalSeconds;
             if (now - last > 0.04 && last > 0) Hitch(now - last);
             long h0 = Stopwatch.GetTimestamp();
-            float dt = (float)Math.Min(now - last, 0.05) * _model.TimeScale;
+            float dt = (float)Math.Min(now - last, 0.05);
             last = now;
 
             if (!welcomed && now > 0.35) { welcomed = true; if (_demo == null) StartWelcome(mi.rcMonitor); }
             // Dev: ISLAND_DEMO="focus:<agent#>[:plan|files]" or "team" opens a screen without touching the mouse.
             if (_demo != null && now > 2.5) { RunDemo(_demo); _demo = null; }
             if (_demoPlan.Count > 0 && _model.Clock >= _demoPlan[0].At) { var d = _demoPlan[0]; _demoPlan.RemoveAt(0); d.Do(); }
-            if (_demoToggle is { } dt_ && _model.Clock >= dt_.At)
-            {
-                if (_model.Tabs.Editing) _model.Tabs.Toggle(_model, dt_.Id);
-                _demoToggle = (dt_.Id, _model.Clock + 1.8);
-            }
-
             if (now >= nextCheck)
             {
                 nextCheck = now + 0.25;
@@ -215,21 +180,13 @@ static class Program
             long pt1 = Stopwatch.GetTimestamp();
             renderer.Render(_model); // redraws (and presents) only what changed, if anything
             _stillTicks = renderer.Presented ? 0 : _stillTicks + 1;
-            if (Shot.Plan is { } shot && now >= shot.At) { Shot.Save(gpu, shot.File); SetReserved(false); _model.Team.Dispose(); _tray?.Dispose(); return true; }
-            if (Shot.Film != null && Shot.FilmFrame(gpu, now)) { SetReserved(false); _model.Team.Dispose(); _tray?.Dispose(); return true; }
+            if (Shot.Plan is { } shot && now >= shot.At) { Shot.Save(gpu, shot.File); _model.Team.Dispose(); _tray?.Dispose(); return true; }
+            if (Shot.Film != null && Shot.FilmFrame(gpu, now)) { _model.Team.Dispose(); _tray?.Dispose(); return true; }
             // the hover target is only known after drawing, so a mouse that stops on a button gets its cursor here
             if (inside && CursorId() is var want && want != _shownCursor) { _shownCursor = want; SetCursor(LoadCursorW(0, want)); }
             else if (!inside) _shownCursor = 0;
             if (Perf) PerfSample(now, pt0, pt1, Stopwatch.GetTimestamp());
             if (_replayWelcome) { _replayWelcome = false; EndWelcome(); StartWelcome(mi.rcMonitor); }
-            // A session finished: Bloub comes out to tell you (only when nothing else is on stage).
-            if (_welcome == null && _model.PendingCelebration is { } pc)
-            {
-                _model.PendingCelebration = null;
-                if (!_model.Hidden)
-                    StartStage(mi.rcMonitor, g => new Celebration(g, pc.Agent.Name), () => _model.CelebrationLanded(pc.Agent, pc.Title, pc.Text));
-                else _model.AgentAlert(pc.Agent, pc.Title, pc.Text);
-            }
             // A session finished: he himself goes out to your pointer and says so (nothing opens in the island).
             if (_welcome == null && _model.PendingFlight is { } pf)
             {
@@ -256,7 +213,6 @@ static class Program
             }
             _hStage = Stopwatch.GetTimestamp() - st0;
             _hWait = _hMsg = 0;
-            if (_stagesLeft >= 0 && _welcome == null && !_replayWelcome && _model.PendingCelebration == null && StageCheck(now)) return true;
             return false;
         }
     }
@@ -336,8 +292,8 @@ static class Program
 
     /// <summary>I-beam over a text field, hand over anything clickable, arrow elsewhere.</summary>
     static nint CursorId() =>
-        _model.HoverHit is "mk:field" ? 32513 // IDC_IBEAM
-        : _model.HoverHit != null || _model.Mode is Mode.Dormant or Mode.Media or Mode.Split or Mode.Focus ? 32649 // IDC_HAND
+        _model.HoverHit is "input:msg" ? 32513 // IDC_IBEAM
+        : _model.HoverHit != null || _model.Mode == Mode.Dormant ? 32649 // IDC_HAND
         : 32512; // IDC_ARROW
 
     // ---- ISLAND_PERF=1 logs, every 3 s: ticks and frames drawn per second, and where a tick's time goes.
@@ -376,7 +332,6 @@ static class Program
     static double _pClock;   // (the island's clock at the last report: it must run at 1.00x of real time)
     static double _pWorst; static int _pSlow, _pGc0, _pGc2; static TimeSpan _pPause; static long _pAlloc;
     static string? _demo = Environment.GetEnvironmentVariable("ISLAND_DEMO");
-    static (string Id, double At)? _demoToggle;
     static readonly bool DemoMode = Environment.GetEnvironmentVariable("ISLAND_DEMO") != null;
     static readonly List<(double At, Action Do)> _demoPlan = new();
 
@@ -391,7 +346,7 @@ static class Program
         else if (p[0] == "tab" && p.Length > 1) DemoTab(p[1]);
         else if (p[0] == "script")
         {
-            // a timed tour, for filming: ISLAND_DEMO="script:0=tab servers;2.5=tab usage;5=team;7=focus 0;9=atab plan;11=rest"
+            // a timed tour, for filming: ISLAND_DEMO="script:0=tab pocket;2.5=tab usage;5=team;7=focus 0;9=atab plan;11=rest"
             double t = _model.Clock;
             foreach (var step in demo[(demo.IndexOf(':') + 1)..].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
@@ -407,7 +362,6 @@ static class Program
                         case "team": _model.OpenTeam(); break;
                         case "focus": _model.OpenTeam(_model.Team.Live.ElementAtOrDefault(int.TryParse(arg, out int k) ? k : 0)); break;
                         case "atab": _model.Team.Act(_model, ["atab", arg]); break;
-                        case "new": _model.OpenTeam(); _model.Team.SetView(TeamView.New); _model.Team.Task.Set(arg); _model.FocusField(_model.Team.Task); break;
                         case "rest": _model.FocusField(null); _model.SetMode(Mode.Dormant); break;
                         case "act": _model.Act(arg); break;
                         case "pose": if (_model.Mode != Mode.Agents) _model.OpenTeam(); _model.Team.DemoPose(_model, arg); break;   // (showcase: a pretend agent on stage, in one of its states)
@@ -415,44 +369,9 @@ static class Program
                         case "droplink": _model.DragEntered(_demoHeld = DemoPayload("droplink", arg)); break;
                         case "leave": _model.DragLeft(); break;
                         case "land": if (_demoHeld is { } held) _model.DropLanded(held, new Vector2(IslandModel.CX + 150, _model.Top + 150)); break;
-                        case "ask": _model.Team.NewAgentWith(_model, arg.Split('|').ToList()); break;
                     }
                 }));
             }
-        }
-        else if (p[0] == "celebrate") _model.Team.CelebrateDemo(_model);
-        else if (p[0] == "edit")
-        {
-            _model.SetMode(Mode.Full); _model.Tabs.SetEditing(_model, true);
-            // "edit:usage": then unpin that tab (Bloub shrugs) and pin it back (he winks), on a loop
-            if (p.Length > 1) _demoToggle = (p[1], _model.Clock + 1.6);
-        }
-        else if (p[0] == "make")
-        {
-            // "make:<what to keep an eye on>": the library, New tab, Bloub types it and builds it, then adds it
-            _model.SetMode(Mode.Full); _model.Tabs.SetEditing(_model, true);
-            double t = _model.Clock;
-            string text = p.Length > 1 ? string.Join(":", p[1..]) : "bitcoin price with a chart";
-            _demoPlan.Add((t + 1.6, () => _model.Act("mk:new")));
-            _demoPlan.Add((t + 3.4, () => _model.Maker.Demo(_model, text)));
-            _demoPlan.Add((t + 16, () => _model.Act("mk:add")));
-        }
-        else if (p[0] == "change")
-        {
-            // builds a tab, then asks for a change to it: ISLAND_DEMO="change:make it green"
-            _model.SetMode(Mode.Full); _model.Tabs.SetEditing(_model, true);
-            double t = _model.Clock;
-            string text = p.Length > 1 ? string.Join(":", p[1..]) : "make it green";
-            _demoPlan.Add((t + 0.25, () => _model.Act("mk:new")));
-            _demoPlan.Add((t + 2.4, () => _model.Maker.Demo(_model, "bitcoin price with a chart")));
-            _demoPlan.Add((t + 50, () => _model.Act("mk:change")));
-            _demoPlan.Add((t + 52, () => _model.Maker.Demo(_model, text)));
-        }
-        else if (p[0] == "check")
-        {
-            // the "Checking your limits..." toast on the Usage tab: ISLAND_DEMO=check
-            _model.SetMode(Mode.Full); _model.Tabs.Select(_model, "usage");
-            _demoPlan.Add((_model.Clock + 1.0, () => _model.Act("limits")));
         }
         else if (p[0] == "intro") _replayWelcome = true;
         // the film states without the mouse: ISLAND_DEMO=greet (he has just landed and says hello), ISLAND_DEMO="file:Holiday.mp4"
@@ -471,14 +390,14 @@ static class Program
         else if (p[0] == "finish") _model.Team.FinishDemo(_model);
         else if (p[0] == "file") _model.FileDropped(p.Length > 1 ? string.Join(":", p[1..]) : "Holiday film.mp4");
         // giving him a file without the mouse: "catch:<path>" holds it over him, "drop:<path>|<path>" lets it go a second later,
-        // "droplink:<url>", "droptext:<words>", "pocket" opens the Pocket tab, "ask:<path>" the New agent form with it attached
-        else if (p[0] is "catch" or "drop" or "droplink" or "droptext")
+        // "droplink:<url>", "pocket" opens the Pocket
+        else if (p[0] is "catch" or "drop" or "droplink")
         {
             var what = DemoPayload(p[0], string.Join(":", p[1..]));
             _model.DragEntered(what);
             if (p[0] != "catch") _demoPlan.Add((_model.Clock + 1.1, () => _model.DropLanded(what, new Vector2(IslandModel.CX + 150, _model.Top + 170))));
         }
-        else if (p[0] == "pocket") { _model.SetMode(Mode.Full); _model.Act("tab:pocket"); }
+        else if (p[0] == "pocket") _model.OpenPage("pocket");
         // the same through Windows' own drag-and-drop interface (no mouse): "oledrop:<path>" enters and drops, "oleleave:<path>" enters and leaves
         else if (p[0] is "oledrop" or "oleleave")
         {
@@ -487,22 +406,7 @@ static class Program
             _demoPlan.Add((_model.Clock + 1.1, () => DragDrop.Test(path, p[0] == "oledrop" ? 2 : 1)));
         }
         else if (p[0] == "dragout") { string path = string.Join(":", p[1..]); _demoPlan.Add((_model.Clock + 1.0, () => _dryOut = path)); }
-        else if (p[0] == "ask") _model.Team.NewAgentWith(_model, string.Join(":", p[1..]).Split('|').ToList());
-        else if (p[0] == "stages")
-        {
-            // leak check: ISLAND_DEMO="stages:12" plays 12 celebrations back to back ("stages:4:intro": the intro),
-            // writes the process's threads and memory after each to %TEMP%\island-stages.log, then quits.
-            // A stage that leaves its graphics device behind adds about ten driver threads each time.
-            _stagesLeft = p.Length > 1 && int.TryParse(p[1], out int count) ? count : 8;
-            _stagesIntro = p.Length > 2 && p[2] == "intro";
-        }
         else if (p[0] == "idle") { } // nothing: the island as it rests (no intro), for measuring
-        else if (p[0] == "new")
-        {
-            // the New agent form, optionally with a task typed in: ISLAND_DEMO="new:fix the flaky login test"
-            _model.OpenTeam(); _model.Team.SetView(TeamView.New);
-            if (p.Length > 1) { _model.Team.Task.Set(string.Join(":", p[1..])); _model.FocusField(_model.Team.Task); }
-        }
         else _model.OpenTeam();
     }
 
@@ -520,39 +424,11 @@ static class Program
     static DropPayload? _demoHeld;
     static DropPayload DemoPayload(string kind, string arg) => kind switch
     {
-        "droplink" => new DropPayload([], arg, null),
-        "droptext" => new DropPayload([], null, arg),
-        _ => new DropPayload(arg.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), null, null),
+        "droplink" => new DropPayload([], arg),
+        _ => new DropPayload(arg.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), null),
     };
 
-    static int _stagesLeft = -1, _stagesPlayed;
-    static bool _stagesIntro;
-    static double _stageRestUntil;
-
-    /// <summary>ISLAND_DEMO=stages: between two stages, notes what the process holds and starts the next. True when all are played.</summary>
-    static bool StageCheck(double now)
-    {
-        if (_stageRestUntil == 0) { _stageRestUntil = now + 0.6; return false; } // the driver's threads take a moment to leave
-        if (now < _stageRestUntil) return false;
-        _stageRestUntil = 0;
-        // what is only waiting for the garbage collector is not a leak: collect first, then count
-        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-        using var me = Process.GetCurrentProcess();
-        File.AppendAllText(Path.Combine(Path.GetTempPath(), "island-stages.log"),
-            $"{DateTime.Now:HH:mm:ss} stages={_stagesPlayed} threads={me.Threads.Count} handles={me.HandleCount} private={me.PrivateMemorySize64 >> 20}MB{Environment.NewLine}");
-        if (_stagesLeft == 0) { SetReserved(false); _model.Team.Dispose(); _tray?.Dispose(); return true; }
-        _stagesLeft--; _stagesPlayed++;
-        if (_stagesIntro) _replayWelcome = true; else _model.Team.CelebrateDemo(_model);
-        return false;
-    }
-
-    static void DemoTab(string id)
-    {
-        _model.SetMode(Mode.Full);
-        // the demo pins a tab that isn't in your bar yet, so it shows up selected
-        if (Showcase.On && TabBar.All.Any(d => d.Id == id) && !_model.Tabs.Enabled.Contains(id)) _model.Tabs.Toggle(_model, id);
-        _model.Act("tab:" + id);
-    }
+    static void DemoTab(string id) { if (TabBar.All.Any(d => d.Id == id)) _model.OpenPage(id); }
 
     // ---- keyboard: the island normally never takes focus; it does while you type into one of its fields.
     static nint _prevForeground;
@@ -563,8 +439,7 @@ static class Program
     {
         bool want = _model.Focused != null;
         var fg = GetForegroundWindow();
-        // (while Bloub builds a tab the island keeps your keys for Enter / Esc, but never takes them back from another window)
-        bool grab = want && !DemoMode && !(_model.Focused == _model.Maker.Field && _model.Maker.Now != TabMaker.Stage.Line);
+        bool grab = want && !DemoMode;
         if (grab && fg != _hwnd && now >= _nextFocusTry)
         {
             if (!_wantFocus) _prevForeground = fg;
@@ -572,7 +447,7 @@ static class Program
             keybd_event(0x12, 0, 0, 0); keybd_event(0x12, 0, 2, 0); // lets a background process take the foreground
             SetForegroundWindow(_hwnd);
         }
-        if (!want && _wantFocus && fg == _hwnd && _prevForeground != 0 && IsWindow(_prevForeground) && !FolderPick.Open)   // (not while the folder window is coming up: it takes the keyboard)
+        if (!want && _wantFocus && fg == _hwnd && _prevForeground != 0 && IsWindow(_prevForeground))
             SetForegroundWindow(_prevForeground); // hand the keyboard back to where you were
         _wantFocus = want;
     }
@@ -581,7 +456,6 @@ static class Program
     {
         var f = _model.Focused;
         if (f == null) return;
-        if (f == _model.Maker.Field && _model.Maker.Key(_model, ch)) return;
         bool ctrl = GetKeyState(0x11) < 0;
         switch (ch)
         {
@@ -591,7 +465,7 @@ static class Program
                 if (Shell.GetClipboard(_hwnd) is { } clip) f.Insert(clip);
                 break;
             case (char)13: _model.Team.Submit(_model, f); break;
-            case (char)27: if (f == _model.Tabs.TaskField) f.Clear(); _model.FocusField(null); break;
+            case (char)27: _model.FocusField(null); break;
             default:
                 if (ch >= ' ' && !ctrl) f.Insert(ch.ToString());
                 break;
@@ -603,7 +477,6 @@ static class Program
     {
         var f = _model.Focused;
         if (f == null) return false;
-        if (f == _model.Maker.Field && (_model.Maker.Now != TabMaker.Stage.Line || _model.Maker.Typing)) return true;
         bool ctrl = GetKeyState(0x11) < 0;
         switch (vk)
         {
@@ -668,30 +541,6 @@ static class Program
         Diag.Log("welcome end");
     }
 
-    /// <summary>
-    /// Reserved-bar mode: registers the island as a top AppBar, so Windows shrinks the work area and
-    /// maximized windows (Chrome tabs etc.) start below the island instead of under it.
-    /// </summary>
-    static void SetReserved(bool on)
-    {
-        if (on == _model.ReserveMode) return;
-        var abd = new APPBARDATA { cbSize = (uint)Marshal.SizeOf<APPBARDATA>(), hWnd = _hwnd, uEdge = ABE_TOP };
-        if (on)
-        {
-            _model.RetractMode = false;
-            var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
-            GetMonitorInfoW(MonitorFromWindow(_hwnd, 1), ref mi);
-            SHAppBarMessage(ABM_NEW, ref abd);
-            abd.rc = mi.rcMonitor;
-            abd.rc.Bottom = abd.rc.Top + (int)MathF.Round(IslandModel.ReservedHeight * _scale);
-            SHAppBarMessage(ABM_QUERYPOS, ref abd);
-            abd.rc.Bottom = abd.rc.Top + (int)MathF.Round(IslandModel.ReservedHeight * _scale);
-            SHAppBarMessage(ABM_SETPOS, ref abd);
-        }
-        else SHAppBarMessage(ABM_REMOVE, ref abd);
-        _model.ReserveMode = on;
-    }
-
     /// <summary>The foreground window reaches the top of the screen right under the island.</summary>
     static bool WindowUnderIsland()
     {
@@ -719,13 +568,7 @@ static class Program
         var q = new Vector2(MathF.Abs(p.X - IslandModel.CX), MathF.Abs(p.Y - (_model.Top + h / 2)))
                 - new Vector2(w / 2 - r, h / 2 - r);
         float d = Vector2.Max(q, Vector2.Zero).Length() + MathF.Min(MathF.Max(q.X, q.Y), 0) - r;
-        if (d <= 1.5f + grow) return true;
-        if (_model.Bubble.Value > 0.5f)
-        {
-            var (c, br) = FrameRenderer.BubbleGeometry(_model);
-            if (Vector2.Distance(p, c) <= br + 1.5f) return true;
-        }
-        return false;
+        return d <= 1.5f + grow;
     }
 
     static void SetClickThrough(bool on)
@@ -772,22 +615,18 @@ static class Program
     /// <summary>Tray icon (and second launches): open the island on a screen, toggle autostart, quit.</summary>
     static void OnTray(Tray.Command cmd)
     {
-        if (cmd is Tray.Command.Open or Tray.Command.Agents or Tray.Command.Usage && _model.Hidden)
+        if (cmd is Tray.Command.Agents or Tray.Command.Usage && _model.Hidden)
         { _model.Hidden = false; _model.Visibility.To(1); }
         switch (cmd)
         {
-            case Tray.Command.Open: _model.SetMode(Mode.Full); break;
             case Tray.Command.Agents: _model.OpenTeam(); break;
-            case Tray.Command.Usage: _model.SetMode(Mode.Full); _model.Act("tab:usage"); break;
+            case Tray.Command.Usage: _model.OpenPage("usage"); break;
             case Tray.Command.Startup:
                 Tray.StartsWithWindows = !Tray.StartsWithWindows;
                 _model.ShowInfo(Tray.StartsWithWindows ? "Starts with Windows" : "Won't start with Windows",
                     Tray.StartsWithWindows ? "I'll be here every time you log in" : "Open me from the Start menu when you want me");
                 break;
             case Tray.Command.Quit: PostQuitMessage(0); break;
-            case Tray.Command.Preview: _model.Team.DoneDemo(_model); break;
-            case Tray.Command.Intro: _replayWelcome = true; break;
-            case Tray.Command.File: _model.FileDropped("Holiday film.mp4"); break;
         }
     }
 
@@ -817,17 +656,8 @@ static class Program
             case WM_RBUTTONUP:
                 _model.SetMode(Mode.Dormant);
                 return 0;
-            case WM_HOTKEY:
-                OnHotkey((int)wParam);
-                return 0;
             case WM_APP_SHOW when hwnd == _hwnd:
-                OnTray(Tray.Command.Open);
-                return 0;
-            case WM_APP_DONE when hwnd == _hwnd:
-                _model.Team.DoneDemo(_model);
-                return 0;
-            case WM_APP_FILE when hwnd == _hwnd:
-                OnTray(Tray.Command.File);
+                OnTray(Tray.Command.Agents);
                 return 0;
             case WM_CHAR when hwnd == _hwnd:
                 OnChar((char)wParam);
@@ -840,49 +670,13 @@ static class Program
                 break;
             case WM_MOUSEWHEEL when hwnd == _hwnd:
                 float wheel = (short)((wParam >> 16) & 0xFFFF) / 120f * 40;
-                if (_model.Mode == Mode.Full && !_model.Tabs.Editing && _model.Tabs.Selected == "pocket") _model.Pocket.Wheel(wheel);
-                else if (_model.Mode != Mode.Full || _model.Tabs.Editing || !_model.Tabs.Wheel(wheel)) _model.Team.Wheel(wheel);
+                if (_model.Mode == Mode.Full && _model.Tabs.Selected == "pocket") _model.Pocket.Wheel(wheel);
+                else if (_model.Mode == Mode.Agents) _model.Team.Wheel(wheel);
                 return 0;
             case WM_DESTROY:
                 if (hwnd == _hwnd) PostQuitMessage(0);
                 return 0;
         }
         return DefWindowProcW(hwnd, msg, wParam, lParam);
-    }
-
-    static void OnHotkey(int id)
-    {
-        switch (id)
-        {
-            case 1: _model.SetMode(Mode.Dormant); break;
-            case 2: _model.SetMode(Mode.Media); break;
-            case 3: _model.SetMode(Mode.Split); break;
-            case 4: _model.ShowAlert(AlertKind.ClaudePermission); break;
-            case 5: _model.SetMode(Mode.Expanded); break;
-            case 6: _model.SetMode(Mode.Full); break;
-            case 7: _model.SetMode(Mode.Command); break;
-            case 8: _model.SetMode(Mode.Focus); break;
-            case 9: _model.SetMode(Mode.Gallery); break;
-            case 0: _model.TimeScale = _model.TimeScale < 1 ? 1 : 0.2f; break;
-            case 100: PostQuitMessage(0); break;
-            case 103: _replayWelcome = true; break;
-            case 104: _model.SetMode(Mode.Agents); break;
-            case 105: _model.Team.DoneDemo(_model); break;             // (Ctrl+Alt+D: what a finished session now plays)
-            case 106: _model.FileDropped("Holiday film.mp4"); break; // preview the file animation
-            case 107: _model.Team.DoneDemo(_model); break;             // "done", shown in the island itself: the film's Finished
-            case 101:
-                SetReserved(!_model.ReserveMode);
-                _model.ShowInfo(_model.ReserveMode ? "Reserved bar" : "Floating",
-                    _model.ReserveMode ? "Apps now start below the island — tabs are never covered"
-                                       : "No space reserved — the island floats over windows");
-                break;
-            case 102:
-                _model.RetractMode = !_model.RetractMode;
-                if (_model.RetractMode) SetReserved(false);
-                _model.ShowInfo(_model.RetractMode ? "Auto-retract" : "Floating",
-                    _model.RetractMode ? "Over a window I shrink into a line — hover the line to open me"
-                                       : "No space reserved — the island floats over windows");
-                break;
-        }
     }
 }

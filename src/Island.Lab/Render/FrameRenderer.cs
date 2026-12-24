@@ -5,35 +5,24 @@ using Island.Lab.Island;
 
 namespace Island.Lab.Render;
 
-/// <summary>Draws one frame with D2D only: glow → body (gooey when splitting) → content layers (blur/scale/opacity) → bubble → Bloub.</summary>
+/// <summary>Draws one frame with D2D only: glow → body → content layers (blur/scale/opacity) → Bloub.</summary>
 public sealed class FrameRenderer : IDisposable
 {
     readonly Gpu _gpu;
     readonly Canvas _canvas;
     readonly GaussianBlur _blur;
     readonly Mascot.BloubRenderer _bloub = new();
-    readonly GaussianBlur _gooBlur;
-    readonly ColorMatrix _gooThreshold;
     readonly Shadow _glow;
     // each effect's output, asked for once: every read of Output is a new reference that must be released
-    readonly ID2D1Image _blurOut, _gooOut, _glowOut;
+    readonly ID2D1Image _blurOut, _glowOut;
 
     public FrameRenderer(Gpu gpu)
     {
         _gpu = gpu;
         _canvas = new Canvas(gpu);
-        Scenes.Bloubs = _bloub;
         _blur = new GaussianBlur(gpu.D2D) { BorderMode = BorderMode.Soft, Optimization = GaussianBlurOptimization.Balanced };
-        _gooBlur = new GaussianBlur(gpu.D2D) { StandardDeviation = 4.5f, BorderMode = BorderMode.Soft };
-        _gooThreshold = new ColorMatrix(gpu.D2D)
-        {
-            // alpha' = 18·alpha − 8.5 → hard edge at alpha 0.5, with ~1 px of anti-aliasing
-            Matrix = new Vortice.Mathematics.Matrix5x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 18, 0, 0, 0, -8.5f),
-
-        };
-        _gooThreshold.SetInputEffect(0, _gooBlur, true);
         _glow = new Shadow(gpu.D2D) { BlurStandardDeviation = 13f };
-        _blurOut = _blur.Output; _gooOut = _gooThreshold.Output; _glowOut = _glow.Output;
+        _blurOut = _blur.Output; _glowOut = _glow.Output;
     }
 
     /// <summary>Corner exponent: 2 (circular) for capsules, up to ~2.6 for large continuous "squircle" corners.</summary>
@@ -43,15 +32,6 @@ public sealed class FrameRenderer : IDisposable
         float ratio = Math.Clamp(r / MathF.Max(minHalf, 0.001f), 0, 1);
         float n = 2f + 0.6f * (1 - ratio);
         return (MathF.Min(r * (1 + 0.35f * (n - 2)), minHalf), n);
-    }
-
-    public static (Vector2 c, float r) BubbleGeometry(IslandModel m)
-    {
-        var (w, _, _) = m.Live;
-        float t = MathF.Max(0, m.Bubble.Value);
-        float br = IslandModel.BubbleR * MathF.Sqrt(MathF.Min(t, 1.15f));
-        float bx = IslandModel.CX + w / 2 - IslandModel.BubbleR + t * (IslandModel.BubbleR * 2 + IslandModel.BubbleGap);
-        return (new Vector2(bx, m.Top + IslandModel.BubbleR), br);
     }
 
     /// <summary>True when the last <see cref="Render"/> drew and presented a frame (false: nothing changed, nothing drawn).</summary>
@@ -175,21 +155,15 @@ public sealed class FrameRenderer : IDisposable
 
         // ---- Body: drawn entirely with D2D (one API owns the swap chain, so nothing can get out of sync).
         float rr = MathF.Min(r, MathF.Min(w, hb) / 2);
-        var (bc, br) = BubbleGeometry(m);
-        bool bubble = br > 0.3f;
-        // Gooey only while the bubble is close to the body (bud-off / merge); crisp edges otherwise.
-        bool gooey = bubble && (bc.X - br) - (cx + w / 2) < 14;
         float vis = m.Visibility.Value;
         float glowA = m.GlowA * (1 - 0.4f * m.Retract.Value) * vis;
         bool glow = glowA > 0.004f;
         var bodyBox = Area.Of(cx - w / 2, top, w, hb);
         ulong bodyKey = new FrameHash(60).P(cx).P(w).P(top).P(hb).P(rr).V;
-        var bodyHash = new FrameHash(bodyKey).I(bubble ? 1 : 0).P(bc.X).P(bc.Y).P(br).I(gooey ? 1 : 0).A(vis)
+        var bodyHash = new FrameHash(bodyKey).A(vis)
             .A(glow ? glowA : 0).A(glow ? m.GlowR : 0).A(glow ? m.GlowG : 0).A(glow ? m.GlowB : 0);
-        // the glow's blur and offset, and the goo's blur, reach past the shape
-        var bodyBounds = (bubble ? bodyBox.Union(new Area(bc.X - br, bc.Y - br, bc.X + br, bc.Y + br)) : bodyBox)
-            .Inflate((glow ? 44 : 0) + (gooey ? 16 : 0));
-        if (gooey) c.MarkFull("goo");
+        // the glow's blur and offset reach past the shape
+        var bodyBounds = bodyBox.Inflate(glow ? 44 : 0);
 
         ID2D1Geometry? clip = null;
         try
@@ -197,7 +171,7 @@ public sealed class FrameRenderer : IDisposable
             if (ctx != null)
                 clip = _gpu.D2DFactory.CreateRoundedRectangleGeometry(
                     new RoundedRectangle(new System.Drawing.RectangleF(cx - w / 2, top, w, hb), rr, rr));
-            if (ctx == null) _body = new(cx - w / 2, top, w, hb, rr, bubble, bc, br, gooey, vis,
+            if (ctx == null) _body = new(cx - w / 2, top, w, hb, rr, vis,
                 new Vector4(m.GlowR, m.GlowG, m.GlowB, glow ? glowA : 0), bodyHash.V);
             // the body and its glow come from a cached image, re-rendered only when the shape changes
             if (c.Prim(bodyBounds.L, bodyBounds.T, bodyBounds.R - bodyBounds.L, bodyBounds.B - bodyBounds.T, bodyHash.V) && ctx != null)
@@ -270,9 +244,6 @@ public sealed class FrameRenderer : IDisposable
                 c.Round(cx - w / 2, top, w, lh, lh / 2, lineColor);
             }
 
-            if (br > 4)
-                Scenes.BubbleContent(c, m, bc.X, bc.Y, br, Math.Clamp(m.Bubble.Value, 0, 1) * m.Visibility.Value);
-
             // Bloub: a light body with real eye holes, living at the face anchor (ball radius = 11 × size).
             float bop = m.Face.Opacity.Value * m.Visibility.Value;
             float teamOp = m.Visibility.Value; // each agent fades/shrinks itself when it should not show
@@ -292,57 +263,28 @@ public sealed class FrameRenderer : IDisposable
                 var face = new Vector2(
                     w > pad * 2 ? Math.Clamp(m.Face.X.Value, cx - w / 2 + pad, cx + w / 2 - pad) : cx,
                     hb > pad * 2 ? Math.Clamp(m.Face.Y.Value, top + pad, top + hb - pad) : top + hb / 2);
-                if (m.Mode is Mode.Full or Mode.Gallery || m.Layers.Count == 1) face = new Vector2(m.Face.X, m.Face.Y);   // (settled, or a screen that places him itself)
-                face.Y += m.BloubLift;
+                if (m.Mode == Mode.Full || m.Layers.Count == 1) face = new Vector2(m.Face.X, m.Face.Y);   // (settled, or a screen that places him itself)
                 // Bloub lives inside the island: clip it to the body so it never pokes out while morphing.
                 c.PushLayer(1, clip, bodyBox, bodyKey);
-                // in the tab library Bloub has two moons: the far one passes behind him, the near one in front
-                Scenes.LibraryMoons(c, m, front: false, bop);
-                // (building a tab, he squashes, jumps and flips)
-                // (…and in the New agent form his head tilts with each question, and he hops when you choose)
-                c.Transform = m.Team.FormXf(m, face) * m.Maker.BloubXf(m);
-                // (while a film state, or the send-off, covers him completely he is not drawn under it)
-                if (!m.Film.Covers && !m.Team.Parting.Covers)
+                // (while a film state covers him completely he is not drawn under it)
+                if (!m.Film.Covers)
                     c.Bloub(_bloub, m.Bloub.Engine.Sample(m.Clock),
                         face, faceR, Canvas.Rgba(0xF2F2F7), bop);
-                c.Transform = Matrix3x2.Identity;
-                Scenes.LibraryMoons(c, m, front: true, bop);
                 c.PopLayer();
                 // the Greeting, the file, Finished: the reference film's states, in his place
                 m.Film.Draw(c, face, faceR, bop, clip, bodyBox, bodyKey);
-                // a new agent is launched: he takes the middle of the island and splits in two
-                m.Team.Parting.Draw(c, face, faceR, new Vector2(cx, top + AgentTeam.StageY), top, bop, clip, bodyBox, bodyKey);
-
-                // Poke reaction speech bubble ("hehe", "stop poking me!") under Bloub in the larger states.
-                if (m.Bloub.PokeLine is { } line && m.Face.Size.Value > 1.15f)
-                {
-                    float br2 = 11f * m.Face.Size.Value;
-                    float tw = c.Measure(line, 12, Vortice.DirectWrite.FontWeight.SemiBold) + 20;
-                    float bx = m.Face.X - tw / 2, by = m.Face.Y + br2 + 10;
-                    if (bx < cx - w / 2 + 8) bx = cx - w / 2 + 8;
-                    c.Round(bx, by, tw, 24, 12, Canvas.WithA(Canvas.Rgba(0xBF5AF2), bop));
-                    c.Text(line, bx + tw / 2, by + 4, 12, Canvas.WhiteA(bop), Vortice.DirectWrite.FontWeight.SemiBold, 0.5f);
-                }
-            }
-
-            // describing a tab: the line he becomes, the ✓ stamp, the ring, the confetti, the chip flying into the bar
-            if (m.Mode == Mode.Full && m.Visibility.Value > 0.01f)
-            {
-                c.PushLayer(Math.Clamp(m.Visibility.Value, 0, 1), clip, bodyBox, bodyKey);
-                Scenes.MakerOverlay(c, m);
-                c.PopLayer();
             }
         }
         finally { clip?.Dispose(); }
     }
 
     /// <summary>What the body looked like in the probe pass (the real pass draws it from the cache).</summary>
-    record struct BodyShape(float X, float Y, float W, float H, float R, bool Bubble, Vector2 BC, float BR, bool Gooey, float Vis, Vector4 Glow, ulong Hash);
+    record struct BodyShape(float X, float Y, float W, float H, float R, float Vis, Vector4 Glow, ulong Hash);
     BodyShape _body;
     ID2D1Bitmap1? _bodyCache;
     ulong _bodyCached;
 
-    /// <summary>Renders the black body (and the bubble), gooey while they bud apart, with its coloured glow, into the cache.</summary>
+    /// <summary>Renders the black body, with its coloured glow, into the cache.</summary>
     void RenderBody(ID2D1DeviceContext ctx)
     {
         var b = _body;
@@ -356,21 +298,13 @@ public sealed class FrameRenderer : IDisposable
         ctx.Target = bodyList;
         var black = _canvas.Brush(new Vortice.Mathematics.Color4(0, 0, 0, 1));
         ctx.FillGeometry(clip, black);
-        if (b.Bubble) ctx.FillEllipse(new Ellipse(b.BC, b.BR, b.BR), black);
         bodyList.Close();
         ctx.Target = _bodyCache;
         ctx.Clear(new Vortice.Mathematics.Color4(0, 0, 0, 0));
 
-        ID2D1Image bodyImage = bodyList;
-        if (b.Gooey)
-        {
-            // Metaball trick: blur the union, then threshold alpha → liquid bridge between the blobs.
-            _gooBlur.SetInput(0, bodyList, true);
-            bodyImage = _gooOut;
-        }
         if (b.Glow.W > 0)
         {
-            _glow.SetInput(0, bodyImage, true);
+            _glow.SetInput(0, bodyList, true);
             _glow.Color = new Vector4(b.Glow.X, b.Glow.Y, b.Glow.Z, MathF.Min(1, b.Glow.W * 1.5f));
             ctx.DrawImage(_glowOut, new Vector2(0, 6));
         }
@@ -379,13 +313,12 @@ public sealed class FrameRenderer : IDisposable
             ContentBounds = new Vortice.RawRectF(-1e6f, -1e6f, 1e6f, 1e6f),
             MaskTransform = Matrix3x2.Identity, Opacity = b.Vis,
         }, null!);
-        ctx.DrawImage(bodyImage);
+        ctx.DrawImage(bodyList);
         if (b.Vis < 0.999f) ctx.PopLayer();
-        // let go of the inputs so the command list can be freed
-        _gooBlur.SetInput(0, null, true);
+        // let go of the input so the command list can be freed
         _glow.SetInput(0, null, true);
         ctx.Target = _gpu.BackBuffer;
     }
 
-    public void Dispose() { _bodyCache?.Dispose(); _blurOut.Dispose(); _gooOut.Dispose(); _glowOut.Dispose(); _glow.Dispose(); _gooThreshold.Dispose(); _gooBlur.Dispose(); _bloub.Dispose(); _blur.Dispose(); _canvas.Dispose(); }
+    public void Dispose() { _bodyCache?.Dispose(); _blurOut.Dispose(); _glowOut.Dispose(); _glow.Dispose(); _bloub.Dispose(); _blur.Dispose(); _canvas.Dispose(); }
 }

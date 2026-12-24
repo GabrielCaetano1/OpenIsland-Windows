@@ -3,10 +3,10 @@ using System.Runtime.InteropServices.ComTypes;
 
 namespace Island.Lab.Platform;
 
-/// <summary>What is being dragged over the island (or was just dropped on it): files and folders, a link, or text.</summary>
-public sealed record DropPayload(string[] Files, string? Link, string? Text)
+/// <summary>What is being dragged over the island (or was just dropped on it): files and folders, or a link.</summary>
+public sealed record DropPayload(string[] Files, string? Link)
 {
-    public bool Empty => Files.Length == 0 && Link == null && Text == null;
+    public bool Empty => Files.Length == 0 && Link == null;
 }
 
 /// <summary>
@@ -126,12 +126,11 @@ public static unsafe class DragDrop
     static DropPayload Read(IDataObject data)
     {
         var files = Files(data);
-        if (files.Length > 0) return new DropPayload(files, null, null);
+        if (files.Length > 0) return new DropPayload(files, null);
         string? url = Str(data, CfUrl), text = Str(data, 13 /* CF_UNICODETEXT */);
         if (url == null && text != null && text.Length < 2100 && !text.Contains('\n') && LooksLikeLink(text.Trim())) url = text.Trim();
-        if (url != null && LooksLikeLink(url)) return new DropPayload([], url, null);
-        text = text?.Trim();
-        return new DropPayload([], null, string.IsNullOrEmpty(text) ? null : text);
+        if (url != null && LooksLikeLink(url)) return new DropPayload([], url);
+        return new DropPayload([], null);   // (loose text is not something he holds)
     }
 
     static bool LooksLikeLink(string s) =>

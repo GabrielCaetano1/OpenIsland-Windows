@@ -545,7 +545,7 @@ public sealed partial class AgentTeam
         var a = Selected is { Island: true, Gone: false } s && View == TeamView.Focus ? s : Live.FirstOrDefault(x => x.Island);
         if (a == null)
         {
-            a = Launch(m, @"C:\dev\chrome-status", "Chrome working status");
+            a = Launch(m, @"C:\dev\chrome-status", "Chrome working status", null, null, null);
             var d = a.Data;
             d.Model = "claude-fable-5-2"; d.Context = 334_000; d.Cost = 1.84;
             d.Chat.Clear(); d.Feed.Clear(); d.Log.Clear();

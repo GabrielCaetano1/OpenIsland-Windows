@@ -5,10 +5,8 @@ using Island.Lab.Render;
 
 namespace Island.Lab.Island;
 
-public enum Mode { Dormant, Media, Focus, Split, Alert, Expanded, Full, Command, Gallery, Agents }
-public enum AlertKind { Welcome, ClaudePermission, Allowed, Info, Agent, Drop, File }
-
-public sealed record Song(string Title, string Artist, uint C0, uint C1, float Length);
+public enum Mode { Dormant, Alert, Full, Agents }
+public enum AlertKind { Welcome, Info, Agent, Drop, File }
 
 /// <summary>
 /// Content of one state, cross-faded with blur + scale. Leaving layers fade out fast while the
@@ -49,17 +47,14 @@ public sealed class IslandModel
 {
     public const float CX = 400;
     public float Top => TopY.Value;
-    public const float BubbleR = 18, BubbleGap = 10;
 
     public Mode Mode { get; private set; } = Mode.Dormant;
-    public Mode Base { get; private set; } = Mode.Dormant;
     public AlertKind Alert { get; private set; }
     Mode _beforeAlert = Mode.Dormant;
 
     public readonly Spring W = new(232, SpringSpec.Island, 0.05f);
     public readonly Spring H = new(36, SpringSpec.Island, 0.05f);
     public readonly Spring R = new(18, SpringSpec.Island, 0.05f);
-    public readonly Spring Bubble = new(0, SpringSpec.Bounce, 0.001f);
     public readonly Spring Press = new(1, SpringSpec.Press, 0.0005f);
     public readonly Spring HoverGrow = new(0, SpringSpec.Bounce, 0.002f);
     public readonly Spring GlowR = new(1, SpringSpec.Gentle, 0.002f);
@@ -70,11 +65,10 @@ public sealed class IslandModel
     public readonly Spring TopY = new(8, SpringSpec.Island, 0.01f);
     public readonly Spring Retract = new(0, SpringSpec.Content, 0.002f);
 
-    /// <summary>Top-space strategy: a reserved bar (Windows work area shrinks) or auto-retract into a line.</summary>
-    public bool ReserveMode, RetractMode = Environment.GetEnvironmentVariable("ISLAND_RETRACT") != "0";
+    /// <summary>Over a window's top edge the island folds into a line (ISLAND_RETRACT=0: it never does).</summary>
+    static readonly bool RetractMode = Environment.GetEnvironmentVariable("ISLAND_RETRACT") != "0";
     /// <summary>A window's top edge is under the island (e.g. Chrome's tab strip).</summary>
     public bool WindowAtTop;
-    public const float ReservedHeight = 40;
     public bool Retracted { get; private set; }
     float _retractHold;
     /// <summary>Leaving the island closes it almost immediately (just enough grace to not flicker on the edge).</summary>
@@ -115,16 +109,12 @@ public sealed class IslandModel
     }
 
     // ---- Workspace (Full) state
-    /// <summary>Your dashboard tabs (which, in what order, customize mode) and the state the tabs keep.</summary>
+    /// <summary>The dashboard's pages (your usage, the Pocket).</summary>
     public readonly TabBar Tabs = new();
-    /// <summary>"New tab · Describe it": Bloub becomes the line you type in, then builds the tab with Claude Code.</summary>
-    public readonly TabMaker Maker = new();
     public readonly Spring TabFade = new(1, SpringSpec.Content, 0.002f);
     public readonly Spring TabPillX = new(0, SpringSpec.Bounce, 0.05f);
     public readonly Spring TabPillW = new(0, SpringSpec.Bounce, 0.05f);
     public bool TabPillReady;
-    public bool FocusPaused;
-    public bool PermissionResolved;
     public string Toast = "";
     public double ToastTime = -10;
 
@@ -152,8 +142,6 @@ public sealed class IslandModel
         else { CheckAt = -100; ShowToast(r.Text); }
     }
 
-    /// <summary>Bloub's extra vertical offset (his hops in the tab library).</summary>
-    public float BloubLift => Mode == Mode.Full ? Tabs.LibHop.Value * Math.Clamp(Tabs.EditT.Value, 0, 1) : 0;
     public readonly Face Face = new();
     public readonly BloubHost Bloub = new();
     /// <summary>The Claude Code agents, embodied as a team of coloured Bloubs.</summary>
@@ -169,7 +157,6 @@ public sealed class IslandModel
     {
         // Ajuste local: sem consulta automatica de limites (gastava cota do Claude); o clique no cartao continua.
         // Limits.Refresh(TimeSpan.FromMinutes(Mode == Mode.Full ? 2 : 10), Mode == Mode.Full ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(2));
-        Friend.Update(this);
         StepCheck();
         if (Mode == Mode.Dormant && !Hidden && !Welcoming && Updater.TakeNotice() is { } version)
             ShowInfo($"Island {version} is ready", "It installs by itself the next time the island closes");
@@ -178,7 +165,7 @@ public sealed class IslandModel
         if (f < _fiveWarned) _fiveWarned = f;
         if (w < _weekWarned) _weekWarned = w;
         if (fb < _fableWarned) _fableWarned = fb;
-        if (Mode is not (Mode.Dormant or Mode.Media or Mode.Focus or Mode.Split) || Welcoming) return;
+        if (Mode != Mode.Dormant || Welcoming) return;
         if (f > _fiveWarned)
         {
             _fiveWarned = f;
@@ -203,19 +190,6 @@ public sealed class IslandModel
     /// <summary>Seconds since the user last hovered or clicked the island.</summary>
     public float IdleTime;
     public readonly List<ContentLayer> Layers = new();
-    public readonly RollingText FocusDigits = new();
-    public readonly float[] Bars = new float[5];
-
-    public static readonly Song[] Songs =
-    [
-        new("Midnight City", "M83", 0x6E4BFF, 0xFF5FA2, 243),
-        new("Blinding Lights", "The Weeknd", 0xFF3B30, 0xFF9F0A, 200),
-        new("Weightless", "Marconi Union", 0x0AB3FF, 0x30D158, 480),
-    ];
-    public int SongIndex;
-    public Song Song => Songs[SongIndex];
-    public bool Playing = true;
-    public float TrackPos = 102;
 
     /// <summary>
     /// Seconds since the island started. A double: a float that only grows loses its small steps (at 36 hours it can no
@@ -225,12 +199,8 @@ public sealed class IslandModel
     public double Clock;
     public float ModeTime;
     double _modeClock;   // (ModeTime, counted exactly: the pill can stay in one mode for days)
-    public float TimeScale = 1;
     public bool Hidden;
     public bool Hovered { get; private set; }
-    public float FocusLength = 25 * 60;
-    public float FocusElapsed = 47;
-    public const string CommandText = "open vs code";
 
     (float W, float H, float R) _teamSize;
     float _hoverTime, _outTime, _alertTime;
@@ -247,22 +217,13 @@ public sealed class IslandModel
     {
         Mode.Dormant => (232 + (Pocket.Count > 0 ? Scenes.PocketBadgeW : 0), 36, 18),   // (a little wider when he holds something: the count sits beside him)
         Mode.Agents => Team.Size,
-        Mode.Media => (296, 36, 18),
-        Mode.Focus => (252, 36, 18),
-        Mode.Split => (256, 36, 18),
         // (catching a file and showing what he caught are the same size, so he stays put while he swallows it)
         Mode.Alert when Alert == AlertKind.Drop => (460, 238, 54),
         Mode.Alert when Alert == AlertKind.File => (460, 308, 54),   // (it grows downwards for the buttons)
-        Mode.Alert => (Alert is AlertKind.Welcome or AlertKind.Info or AlertKind.Agent ? 530 : 420, 80, 32),
-        Mode.Expanded => (448, 196, 42),
+        Mode.Alert => (530, 80, 32),
         Mode.Full => (724, 404, 46),
-        Mode.Gallery => (560, 224, 46),
-        Mode.Command => (600, CommandChars >= 4 ? 56 + 3 * 46 + 8 : 56, 28),
         _ => (128, 34, 17),
     };
-
-    public int CommandChars => Mode == Mode.Command
-        ? Math.Clamp((int)((ModeTime - 0.35f) * 12), 0, CommandText.Length) : 0;
 
     public (float W, float H, float R) Live =>
         (W.Value * Press.Value + HoverGrow.Value * 8, H.Value * Press.Value + HoverGrow.Value * 2, R.Value);
@@ -275,8 +236,7 @@ public sealed class IslandModel
     /// <summary>Banner about one of your Claude Code sessions — only while you're not already looking at the island.</summary>
     public void AgentAlert(Agent a, string title, string text)
     {
-        bool quiet = Mode is Mode.Dormant or Mode.Media or Mode.Focus or Mode.Split
-                     || Mode == Mode.Alert && Alert is AlertKind.Agent or AlertKind.Info or AlertKind.Welcome;
+        bool quiet = Mode == Mode.Dormant || Mode == Mode.Alert && Alert is AlertKind.Agent or AlertKind.Info or AlertKind.Welcome;
         if (!quiet || Welcoming) return;
         InfoTitle = title; InfoText = text; AlertAgent = a;
         ShowAlert(AlertKind.Agent);
@@ -316,6 +276,13 @@ public sealed class IslandModel
         SetMode(Mode.Agents);
     }
 
+    /// <summary>Opens the dashboard on one of its pages ("usage", "pocket").</summary>
+    public void OpenPage(string id)
+    {
+        Tabs.Select(this, id);
+        SetMode(Mode.Full);
+    }
+
     public void ShowInfo(string title, string text)
     {
         InfoTitle = title; InfoText = text;
@@ -327,9 +294,7 @@ public sealed class IslandModel
     /// <summary>The full-screen welcome is playing: Bloub is out there, not in the island yet.</summary>
     public bool Welcoming;
 
-    /// <summary>A finished session waiting for Bloub's celebration (the host plays it, then calls <see cref="CelebrationLanded"/>).</summary>
-    public (Agent Agent, string Title, string Text)? PendingCelebration;
-    DateTime _lastCelebration;
+    DateTime _lastDone;
 
     readonly List<(Agent Agent, string Title, string Text, DateTime At)> _doneQueue = new();
 
@@ -348,29 +313,16 @@ public sealed class IslandModel
     void DeliverDone()
     {
         _doneQueue.RemoveAll(q => q.Agent.Gone || (DateTime.Now - q.At).TotalMinutes > 10);
-        if (_doneQueue.Count == 0 || PendingCelebration != null || PendingFlight != null || Welcoming || Hidden) return;
-        bool quiet = Mode is Mode.Dormant or Mode.Media or Mode.Focus or Mode.Split && !Hovered && _outTime > 0.6f;
-        if (!quiet || (DateTime.Now - _lastCelebration).TotalSeconds < 5) return;
+        if (_doneQueue.Count == 0 || PendingFlight != null || Welcoming || Hidden) return;
+        bool quiet = Mode == Mode.Dormant && !Hovered && _outTime > 0.6f;
+        if (!quiet || (DateTime.Now - _lastDone).TotalSeconds < 5) return;
         var (a, title, text, _) = _doneQueue[0];
         _doneQueue.RemoveAt(0);
-        _lastCelebration = DateTime.Now;
-        // he goes out to your pointer with the film's Finished look and says it in a bubble. (The older celebration, the
-        // white Bloub with the tick badge, is still here: PendingCelebration, the demo word "celebrate".)
+        _lastDone = DateTime.Now;
+        // he goes out to your pointer with the film's Finished look and says it in a bubble
         ShowDone(a, title, text);
         Diag.Log($"done: he goes out to the pointer for {a.Name}");
     }
-
-    /// <summary>Bloub is back from celebrating: the island catches him and shows what finished.</summary>
-    public void CelebrationLanded(Agent a, string title, string text)
-    {
-        Welcoming = false;
-        Face.Opacity.Snap(1);
-        Press.Snap(0.86f); Press.To(1, SpringSpec.Bounce);
-        Bloub.Squish.Snap(0.72f); Bloub.Squish.To(1, SpringSpec.Bounce);
-        AgentAlert(a, title, text);
-    }
-
-    public readonly Friend Friend = new();
 
     /// <summary>The states from the reference film, played in the island: the Greeting when he arrives, the file when one is dropped on him.</summary>
     public readonly OrbFilm Film = new();
@@ -405,14 +357,14 @@ public sealed class IslandModel
     public bool DragEntered(DropPayload p)
     {
         if (Welcoming || Hidden) return false;
-        // an agent's console or the New agent form is open: the file is for that agent
+        // an agent's console is open: the file is for that agent
         if (Mode == Mode.Agents && Team.View != TeamView.Grid && p.Files.Length > 0) { Team.DropHover = true; Catching = true; return true; }
         var items = Pocket.Take(p, keep: false);
         if (items.Count == 0) return false;
         Hovering = items;
         Catching = true;
         if (Mode != Mode.Alert || Alert != AlertKind.Drop) ShowAlert(AlertKind.Drop);
-        _beforeAlert = Base;   // (afterwards he goes back to resting, not to whatever was open)
+        _beforeAlert = Mode.Dormant;   // (afterwards he goes back to resting, not to whatever was open)
         if (!Film.Waiting) { _filmDue = (OrbFilm.Clip.Slot, Clock + 0.1f); _filmBlinked = false; }
         return true;
     }
@@ -424,7 +376,7 @@ public sealed class IslandModel
         if (Mode != Mode.Alert || Alert != AlertKind.Drop) return;
         _filmDue = null;
         Film.CloseSlot();
-        SetMode(Base);
+        SetMode(Mode.Dormant);
     }
 
     /// <summary>It was let go over the island, at <paramref name="at"/> (null: nowhere in particular, as in a preview).</summary>
@@ -436,14 +388,12 @@ public sealed class IslandModel
         if (items.Count == 0) { DragLeft(); return; }
         if (Hidden) { Hidden = false; Visibility.To(1); }
         Dropped = items; RowNote = null; _rowCloseAt = -1; DroppedShownAt = -100;
-        if (p.Text is { } text && !Showcase.On) { Tabs.Notes.Insert(0, new NoteItem(text, DateTime.Now)); Tabs.Save(); }
-        if (items.Any(i => !i.Demo && i.Kind != PocketKind.Text)) Tabs.PinPocket();
         ShowAlert(AlertKind.File);
-        _beforeAlert = Base;
+        _beforeAlert = Mode.Dormant;
         _filmDue = null;
         // the sheet flies in from where you let go (in his radii, from his centre)
         float r = 11f * Face.Size.Value * Bloub.Squish.Value;
-        Film.Drop(at is { } c && r > 1 ? (c - new Vector2(Face.X, Face.Y + BloubLift)) / r : null);
+        Film.Drop(at is { } c && r > 1 ? (c - new Vector2(Face.X, Face.Y)) / r : null);
         Diag.Log($"dropped {items.Count} item(s): {string.Join(", ", items.Select(i => i.Kind))}");
     }
 
@@ -453,9 +403,8 @@ public sealed class IslandModel
         if (action == "more")
         {
             // the whole board for this file, in the Pocket
-            Tabs.Select(this, "pocket");
-            if (Dropped.FirstOrDefault(i => !i.Demo && i.Kind != PocketKind.Text) is { } d) Pocket.Selected = d.Key;
-            SetMode(Mode.Full);
+            if (Dropped.FirstOrDefault(i => !i.Demo) is { } d) Pocket.Selected = d.Key;
+            OpenPage("pocket");
             return;
         }
         if (action == "forget")
@@ -467,12 +416,12 @@ public sealed class IslandModel
         if (Pocket.Run(this, Dropped, action) is { } note) { RowNote = (note, Clock); _rowCloseAt = Clock + 1.25f; }
     }
 
-    /// <summary>The preview (tray, Ctrl+Alt+F, <c>--file-demo</c>): as if <paramref name="path"/> were held over him for a second, then let go.</summary>
+    /// <summary>Dev (<c>ISLAND_DEMO=file</c>): as if <paramref name="path"/> were held over him for a second, then let go.</summary>
     public void FileDropped(string path)
     {
         if (Welcoming) return;
         if (Hidden) { Hidden = false; Visibility.To(1); }
-        var p = new DropPayload([path], null, null);
+        var p = new DropPayload([path], null);
         if (DragEntered(p)) _previewDrop = (p, Clock + 1.0f);
     }
 
@@ -481,11 +430,11 @@ public sealed class IslandModel
         if (_previewDrop is { } pd && Clock >= pd.At) { _previewDrop = null; DropLanded(pd.What, null); }
         if (Mode != Mode.Alert) return;
         // (a drag that ended without telling us, e.g. the window it came from closed)
-        if (Alert == AlertKind.Drop && !Catching && _previewDrop == null && ModeTime > 0.3f) { Film.CloseSlot(); SetMode(Base); }
+        if (Alert == AlertKind.Drop && !Catching && _previewDrop == null && ModeTime > 0.3f) { Film.CloseSlot(); SetMode(Mode.Dormant); }
         if (Alert == AlertKind.File)
         {
             if (DroppedShownAt < 0 && (!Film.Active || Film.Now != OrbFilm.Clip.File || Film.TextIn > 0.05f)) DroppedShownAt = Clock;
-            if (_rowCloseAt > 0 && Clock >= _rowCloseAt) { _rowCloseAt = -1; SetMode(Base); _mustLeave = Mode == Mode.Dormant; }
+            if (_rowCloseAt > 0 && Clock >= _rowCloseAt) { _rowCloseAt = -1; SetMode(Mode.Dormant); _mustLeave = Mode == Mode.Dormant; }
         }
     }
 
@@ -502,7 +451,7 @@ public sealed class IslandModel
             else if (Clock >= due.At && !Film.Active) { _filmDue = null; Film.Play(due.Clip); }
         }
         // the hello is over: the welcome closes (the island's own Bloub is never shown in it; he takes over as it folds away)
-        if (greet && !Hovered && Film.GreetedFor > 0) { SetMode(_beforeAlert == Mode.Alert ? Base : _beforeAlert); greet = false; }   // (no pause on his last pose)
+        if (greet && !Hovered && Film.GreetedFor > 0) { SetMode(_beforeAlert == Mode.Alert ? Mode.Dormant : _beforeAlert); greet = false; }   // (no pause on his last pose)
         // (while he is out at your pointer the film goes on, whatever the island shows, until he lands)
         if (!Film.Out && (Film.Now == OrbFilm.Clip.Greet && !greet || Film.Now is OrbFilm.Clip.File or OrbFilm.Clip.Done && !file)) Film.Stop();
         if (Film.Now == OrbFilm.Clip.Slot && !slot) Film.CloseSlot();
@@ -523,8 +472,7 @@ public sealed class IslandModel
         Film.Play(OrbFilm.Clip.Greet, hold: 0.7f);   // he lands in the hello's first pose, settles in his seat, and then it begins: nothing to cut between
     }
 
-    bool WillRetract(Mode m) => !Welcoming && RetractMode && WindowAtTop && !Hovered &&
-                                m is Mode.Dormant or Mode.Media or Mode.Focus or Mode.Split;
+    bool WillRetract(Mode m) => !Welcoming && RetractMode && WindowAtTop && !Hovered && m == Mode.Dormant;
 
     public void ShowAlert(AlertKind kind)
     {
@@ -546,7 +494,6 @@ public sealed class IslandModel
         var (ow, oh, _) = Geometry(Mode);
         var old = Mode;
         Mode = m;
-        if (old == Mode.Full && m != Mode.Full) { Maker.Reset(this); Tabs.Editing = false; Tabs.EditT.To(0); Tabs.Release(); }
         ModeTime = 0; _modeClock = 0;
         _enteredThisMode = false;
         // back to the pill after he took a file: the count beside him pops up
@@ -570,27 +517,13 @@ public sealed class IslandModel
         foreach (var l in Layers) l.Leave(bigCollapse);
         Layers.Add(new ContentLayer(m, old == m ? 0.05f : 0.09f));
 
-        Bubble.To(m == Mode.Split && !Retracted ? 1 : 0, SpringSpec.Bounce);
-        if (m is Mode.Dormant or Mode.Media or Mode.Focus or Mode.Split) Base = m;
-
-        Face.SetExpression(m switch
-        {
-            Mode.Alert when Alert == AlertKind.ClaudePermission => Expression.Exclaim,
-            Mode.Alert when Alert == AlertKind.Allowed => Expression.Happy,
-            Mode.Alert => Expression.Wide,
-            _ => Expression.Neutral,
-        });
+        Face.SetExpression(m == Mode.Alert ? Expression.Wide : Expression.Neutral);
 
         var (glow, a) = m switch
         {
-            Mode.Media or Mode.Split or Mode.Expanded => (Song.C1, 0.42f),
-            Mode.Focus => (0x30D158u, 0.30f),
-            Mode.Alert when Alert == AlertKind.ClaudePermission => (0xFF9F0Au, 0.50f),
             Mode.Alert when Alert == AlertKind.Drop => (0x4FA8E8u, 0.5f),
             Mode.Alert => (0x0A84FFu, 0.32f),
-            Mode.Command => (0x0A84FFu, 0.28f),
             Mode.Full => (0x5E5CE6u, 0.22f),
-            Mode.Gallery => (0xBF5AF2u, 0.32f),
             Mode.Agents => (0x5E5CE6u, 0.2f),
             _ => (0xFFFFFFu, 0f),
         };
@@ -601,14 +534,6 @@ public sealed class IslandModel
     {
         var c = Canvas.Rgba(rgb);
         GlowR.To(c.R); GlowG.To(c.G); GlowB.To(c.B); GlowA.To(a);
-    }
-
-    public void NextSong(int dir)
-    {
-        SongIndex = (SongIndex + dir + Songs.Length) % Songs.Length;
-        TrackPos = 0;
-        Face.Blink();
-        if (Mode is Mode.Media or Mode.Split or Mode.Expanded) SetGlow(Song.C1, 0.42f);
     }
 
     public void Update(float dt, Vector2 cursor, bool inside)
@@ -630,49 +555,37 @@ public sealed class IslandModel
         //  dashboard — so it only counts as "entered" once the cursor is on it after the morph)
         if (Hovered) { if (!DragOver) _hoverTime += dt; _outTime = 0; if (Mode != Mode.Agents || ModeTime > 0.4f) _enteredThisMode = true; IdleTime = 0; }
         else { _outTime += dt; _hoverTime = 0; IdleTime += dt; }
-        // the file card just closed under the cursor: that is not a hover, the dashboard waits until you come back
+        // the file card just closed under the cursor: that is not a hover, the island waits until you come back
         if (_mustLeave) { if (!Hovered || Mode != Mode.Dormant) _mustLeave = false; else _hoverTime = 0; }
         // While you're typing into the island it stays open, wherever the cursor wanders.
         if (Focused != null && Mode is Mode.Agents or Mode.Full) _outTime = 0;
-        // …while Windows' folder window is up for the New agent form, and while Bloub sends the new agent off
-        if (Mode == Mode.Agents && Team.KeepsOpen) _outTime = 0;
-        // …and while Bloub builds a tab you described (Cancel or Esc leave)
-        if (Mode == Mode.Full && Maker.KeepsOpen) _outTime = 0;
         if (Mode is not (Mode.Agents or Mode.Full)) Focused = null;
 
         HoverGrow.To(Hovered && Mode == Mode.Dormant ? 1 : 0);
         // Hover opens the island (short intent delay so passing over Chrome's tabs doesn't trigger it).
-        if (Mode is Mode.Media or Mode.Split && _hoverTime > HoverIntent) SetMode(Mode.Expanded);
-        // The pill has two halves: Bloub + status open the dashboard, the little team opens your Claude sessions.
-        else if (Mode == Mode.Dormant && _hoverTime > HoverIntent + (Retracted || Peeking ? 0.1f : 0f))
-        {
-            // (from the folded line it is always the dashboard — the team is one click away there)
-            if (!Retracted && !Peeking && cursor.X >= Team.PillTeamLeft) OpenTeam(); else { if (OnPocketBadge(cursor)) Tabs.Select(this, "pocket"); SetMode(Mode.Full); }
-        }
-        else if (Mode == Mode.Focus && _hoverTime > HoverIntent) SetMode(Mode.Full);
-        else if (Mode == Mode.Alert && Alert is AlertKind.Welcome or AlertKind.Info && _hoverTime > HoverIntent) SetMode(Mode.Full);
+        // The whole pill opens your agents; only the count of what he holds (beside him) opens the Pocket.
+        if (Mode == Mode.Dormant && _hoverTime > HoverIntent + (Retracted || Peeking ? 0.1f : 0f)) OpenFromPill(cursor);
+        else if (Mode == Mode.Alert && Alert is AlertKind.Welcome or AlertKind.Info && _hoverTime > HoverIntent) OpenTeam();
         else if (Mode == Mode.Alert && Alert == AlertKind.Agent && _hoverTime > HoverIntent) OpenTeam(AlertAgent);
-        else if (Mode == Mode.Expanded && _enteredThisMode && _outTime > LeaveGrace) SetMode(Base);
-        else if (Mode is Mode.Full or Mode.Gallery or Mode.Agents && _enteredThisMode && _outTime > LeaveGrace) SetMode(Base);
+        else if (Mode is Mode.Full or Mode.Agents && _enteredThisMode && _outTime > LeaveGrace) SetMode(Mode.Dormant);
         else if (Mode == Mode.Alert)
         {
             if (!Hovered) _alertTime += dt;
             float ttl = Alert switch
             {
-                AlertKind.Welcome => 6f, AlertKind.Info => 3.2f, AlertKind.Allowed => 1.6f, AlertKind.File => 6.5f, AlertKind.Drop => 600f,
+                AlertKind.Welcome => 6f, AlertKind.Info => 3.2f, AlertKind.File => 6.5f, AlertKind.Drop => 600f,
                 AlertKind.Agent => AlertAgent?.Status == AgentStatus.NeedsYou ? 8f : 4.5f,
                 _ => 9f,
             };
-            if (_alertTime > ttl) { bool card = Alert == AlertKind.File; SetMode(_beforeAlert == Mode.Alert ? Base : _beforeAlert); _mustLeave = card && Mode == Mode.Dormant; }
+            if (_alertTime > ttl) { bool card = Alert == AlertKind.File; SetMode(_beforeAlert == Mode.Alert ? Mode.Dormant : _beforeAlert); _mustLeave = card && Mode == Mode.Dormant; }
         }
 
-        if (Mode == Mode.Command && !Retracted) H.To(Geometry(Mode.Command).H);
         if (Mode == Mode.Dormant && !Retracted && !Peeking && Geometry(Mode.Dormant).W is var pillW && W.Target != pillW) W.To(pillW, SpringSpec.Bounce);
-        // The team widget resizes between its views (grid / agent console / new-agent form).
+        // The team widget resizes between its views (grid / agent console).
         if (Mode == Mode.Agents && !Retracted)
         {
             var size = Team.Size;
-            // (a view chosen in the same instant the widget opened, e.g. "New agent" straight from a file, still gets its own size)
+            // (a view chosen in the same instant the widget opened, e.g. a banner's agent, still gets its own size)
             if (size != _teamSize && (ModeTime > 0.05f || W.Target != size.W || H.Target != size.H)) { W.To(size.W, SpringSpec.Island); H.To(size.H, SpringSpec.Island, 0.03f); R.To(size.R, SpringSpec.Island); }
             _teamSize = size;
         }
@@ -690,14 +603,12 @@ public sealed class IslandModel
                 W.To(160, Collapse, 0.05f);
                 H.To(5, Collapse, 0.05f);
                 R.To(60f, Collapse, 0.05f);
-                Bubble.To(0, Collapse);
             }
             else
             {
                 Peeking = false;
                 var (gw, gh, gr) = Geometry(Mode);
                 W.To(gw, SpringSpec.Bounce); H.To(gh, SpringSpec.Bounce, 0.03f); R.To(gr, SpringSpec.Bounce);
-                Bubble.To(Mode == Mode.Split ? 1 : 0, SpringSpec.Bounce);
             }
         }
         // Peek: the line swells into a small pill and Bloub looks out at the cursor.
@@ -720,7 +631,7 @@ public sealed class IslandModel
 
         // Folding fades content out gently; popping out must reveal it quickly so it never lags the shape.
         if (Retracted) Retract.To(1, SpringSpec.Content); else Retract.To(0, new SpringSpec(0.16f, 1f));
-        TopY.To(Retracted ? 0 : ReserveMode ? (ReservedHeight - 34) / 2 : 8);
+        TopY.To(Retracted ? 0 : 8);
 
         if (_happyUntil > 0 && Clock > _happyUntil) { _happyUntil = -1; Face.SetExpression(Expression.Neutral); }
 
@@ -730,46 +641,22 @@ public sealed class IslandModel
         var (ax, ay, s) = Peeking ? (left + 18, Top + h / 2, 0.82f) : Mode switch
         {
             Mode.Dormant => (left + 21, Top + h / 2, 1f + 0.08f * HoverGrow.Value),
-            // in the New agent form he sits beside the question, large: he is the one asking
-            Mode.Agents => Team.FormFace is { } seat ? (left + seat.X, Top + seat.Y, seat.Size) : (left + 26, Top + 24, 0.95f),
-            Mode.Media or Mode.Focus or Mode.Split => (left + 22, Top + h / 2, 0.95f),
+            Mode.Agents => (left + 26, Top + 24, 0.95f),
             // holding a file over him, and just after: he is big, in the middle of the card
             Mode.Alert when Alert is AlertKind.Drop or AlertKind.File => (CX, Top + Scenes.DropFaceY, Scenes.DropFaceR / 11f),
             Mode.Alert => (left + 42, Top + h / 2, 1.5f),
-            Mode.Expanded => (left + w - 40, Top + 38, 1.3f),
-            // customizing: Bloub flies down into the library's orb
-            Mode.Full when Tabs.Editing => (left + Scenes.LibOrbX, Top + Scenes.LibOrbY, Scenes.LibOrbR / 11f),
             Mode.Full => (left + 40, Top + 32, 1.3f),
-            Mode.Command => (left + 30, Top + 28, 1.15f),
-            Mode.Gallery => (left + 118, Top + h / 2, 5.2f),
             _ => (CX, Top + h / 2, 1f),
         };
-        if (Mode == Mode.Full && Maker.Pose is { } pose) { Face.X.Snap(left + pose.X); Face.Y.Snap(Top + pose.Y); Face.Size.Snap(pose.Z / 11); }
-        else { Face.X.To(ax); Face.Y.To(ay); Face.Size.To(s); }
-        if (Mode == Mode.Full && Maker.HidesBloub) Face.Opacity.Snap(0);
-        else if (Hidden || Welcoming || (Retracted && !Peeking)) Face.Opacity.To(0, new SpringSpec(0.12f, 1f)); else Face.Opacity.To(1, new SpringSpec(0.2f, 1f));
+        Face.X.To(ax); Face.Y.To(ay); Face.Size.To(s);
+        if (Hidden || Welcoming || (Retracted && !Peeking)) Face.Opacity.To(0, new SpringSpec(0.12f, 1f)); else Face.Opacity.To(1, new SpringSpec(0.2f, 1f));
 
-        if (Mode == Mode.Command) { Face.GazeX.To(0.9f); Face.GazeY.To(0.1f); }
-        else if (Hovered || Vector2.Distance(cursor, new(CX, Top)) < 420) Face.Look(cursor, dt);
+        if (Hovered || Vector2.Distance(cursor, new(CX, Top)) < 420) Face.Look(cursor, dt);
         else Face.Look(null, dt);
         if (Hovered && Mode == Mode.Dormant && _happyUntil < 0) Face.Wide.To(1);
         else if (Mode == Mode.Dormant && _happyUntil < 0) Face.Wide.To(0);
 
-        // Fake media + focus data
-        if (Playing) TrackPos = (TrackPos + dt) % Song.Length;
-        for (int i = 0; i < Bars.Length; i++)
-        {
-            float target = Playing
-                ? 0.25f + 0.75f * MathF.Abs((float)Math.Sin(Clock * (5.1f + i * 1.7f) + i * 1.3f) * (float)Math.Sin(Clock * (2.3f + i * 0.6f)))
-                : 0.12f;
-            Bars[i] += (target - Bars[i]) * MathF.Min(1, dt * 18);
-        }
-        if (!FocusPaused) FocusElapsed += dt;
-        float left_ = MathF.Max(0, FocusLength - FocusElapsed);
-        FocusDigits.Set($"{(int)left_ / 60:00}:{(int)left_ % 60:00}");
-        FocusDigits.Step(dt);
-
-        foreach (var sp in _springs ??= [W, H, R, Bubble, Press, HoverGrow, GlowR, GlowG, GlowB, GlowA, Visibility, TopY, Retract, TabFade, TabPillX, TabPillW]) sp.Step(dt);
+        foreach (var sp in _springs ??= [W, H, R, Press, HoverGrow, GlowR, GlowG, GlowB, GlowA, Visibility, TopY, Retract, TabFade, TabPillX, TabPillW]) sp.Step(dt);
         // The team colours the glow: orange when an agent needs you, the focused agent's status colour in the widget.
         if (Mode == Mode.Dormant && !Retracted) SetGlow(Team.AnyNeeds ? 0xFF9F0Au : 0xFFFFFFu, Team.AnyNeeds ? 0.3f : 0f);
         // waiting for a file the light under the island breathes; once he has it, it turns green
@@ -779,10 +666,6 @@ public sealed class IslandModel
             SetGlow(Team.View == TeamView.Focus && Team.Selected != null ? Team.Selected.StatusColor : 0x5E5CE6u, Team.View == TeamView.Focus ? 0.34f : 0.2f);
         Face.Step(dt);
         var p = Prof.Start();
-        Tabs.Update(this, dt);
-        Prof.Stop("upd tabs", p); p = Prof.Start();
-        Maker.Update(this, dt);
-        Prof.Stop("upd maker", p); p = Prof.Start();
         Team.Update(this, dt);
         Prof.Stop("upd team", p); p = Prof.Start();
         WatchLimits();
@@ -801,151 +684,68 @@ public sealed class IslandModel
     /// <summary>The cursor is on the count beside Bloub in the pill.</summary>
     bool OnPocketBadge(Vector2 p) => Pocket.Count > 0 && !Retracted && !Peeking && p.X - (CX - Live.W / 2) is > 33 and < 72;
 
+    void OpenFromPill(Vector2 p) { if (OnPocketBadge(p)) OpenPage("pocket"); else OpenTeam(); }
+
     public void PressDown()
     {
         if (HoverHit is { } ph && (ph.StartsWith("pk:row:") || ph.StartsWith("pk:pre:")) && int.TryParse(ph[7..], out int pressKey)) Pocket.Press(this, pressKey);
-        if (Mode == Mode.Full && Tabs.Editing && HoverHit is { } h && h.StartsWith("tab:"))
-            Tabs.PressTab(h[4..], Cursor.X - (CX - Geometry(Mode.Full).W / 2));
         if (HoverHit == "bloub") Bloub.PressDown();
         else if (Geometry(Mode).H < 90) Press.To(0.96f, SpringSpec.Press);
     }
 
-    public void PressUp() { Press.To(1, SpringSpec.Bounce); Bloub.PressUp(); Tabs.Release(); Pocket.Release(); }
+    public void PressUp() { Press.To(1, SpringSpec.Bounce); Bloub.PressUp(); Pocket.Release(); }
 
     /// <summary>Click at a point in DIPs (already known to be on the island).</summary>
     public void Click(Vector2 p)
     {
         IdleTime = 0;
-        if (Tabs.SwallowClick) { Tabs.SwallowClick = false; return; } // that was a drag, not a click
         if (HoverHit is { } id) { Act(id); return; }
-        var (w, h, _) = Geometry(Mode);
-        float x0 = CX - w / 2, y0 = Top;
         switch (Mode)
         {
             case Mode.Dormant:
                 // Clicking the idle island (or the retracted line) opens the island.
                 Face.SetExpression(Expression.Happy);
                 _happyUntil = Clock + 0.6f;
-                if (p.X >= Team.PillTeamLeft) OpenTeam(); else { if (OnPocketBadge(p)) Tabs.Select(this, "pocket"); SetMode(Mode.Full); }
+                OpenFromPill(p);
                 break;
-            case Mode.Media or Mode.Split:
-                SetMode(Mode.Expanded);
-                break;
-            case Mode.Focus:
-                SetMode(Mode.Full);
-                break;
-            case Mode.Expanded:
-            {
-                float cy = y0 + 160, cx = CX;
-                if (Vector2.Distance(p, new(cx, cy)) < 24) { Playing = !Playing; Face.Blink(); }
-                else if (Vector2.Distance(p, new(cx - 64, cy)) < 22) NextSong(-1);
-                else if (Vector2.Distance(p, new(cx + 64, cy)) < 22) NextSong(1);
-                else SetMode(Mode.Full);
-                break;
-            }
-            case Mode.Alert when Alert == AlertKind.ClaudePermission:
-            {
-                bool allow = p.X > x0 + w - 92 && p.X < x0 + w - 12;
-                bool deny = p.X > x0 + w - 172 && p.X < x0 + w - 94;
-                if (allow) ShowAlert(AlertKind.Allowed);
-                else if (deny) { Face.SetExpression(Expression.Sleepy); _happyUntil = Clock + 0.8f; SetMode(_beforeAlert); }
-                break;
-            }
             case Mode.Alert when Alert == AlertKind.Agent:
                 OpenTeam(AlertAgent);
                 break;
             case Mode.Alert when Alert == AlertKind.Drop:
                 break;   // (he is waiting for the file)
             case Mode.Alert:
-                SetMode(_beforeAlert == Mode.Alert ? Base : _beforeAlert);
+                SetMode(_beforeAlert == Mode.Alert ? Mode.Dormant : _beforeAlert);
                 break;
             case Mode.Full:
-                if (!Maker.Active) FocusField(null);
+                FocusField(null);
                 break; // stays open while you use it; collapses when the cursor leaves
-            case Mode.Command:
-                SetMode(Mode.Dormant);
-                break;
         }
     }
 
     public void Act(string id)
     {
         var parts = id.Split(':');
-        if (parts[0] == "mk") { Maker.Act(this, parts); return; }
-        if (Mode == Mode.Full && parts[0] != "tf") FocusField(null);
+        if (Mode == Mode.Full) FocusField(null);
         if (Team.Act(this, parts)) return;
         if (ActPocket(parts)) return;
-        if (ActTabs(parts)) return;
-        // a row or poster of a tab you described: its "link", in the browser
-        if (parts is ["cx", var tabId, var row] && CustomTabs.Get(tabId) is { } ct && int.TryParse(row, out int ri)
-            && ct.Data.Rows.ElementAtOrDefault(ri)?.GetValueOrDefault("link") is { } link && link.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-        {
-            TabBar.Open(link);
-            return;
-        }
         switch (parts[0])
         {
             case "tab":
-                // "tab:usage", or an index into your tabs ("tab:2")
-                string tab = int.TryParse(parts[1], out int ti) ? Tabs.Enabled[Math.Clamp(ti, 0, Tabs.Enabled.Count - 1)] : parts[1];
-                if (TabBar.All.Any(d => d.Id == tab)) Tabs.Select(this, tab);
+                Tabs.Select(this, parts[1]);
                 break;
-            case "play": Playing = !Playing; Face.Blink(); break;
-            case "prev": NextSong(-1); break;
-            case "next": NextSong(1); break;
-            case "focus" when parts.Length > 2 && parts[1] == "len":
-                FocusLength = int.Parse(parts[2]) * 60; FocusElapsed = 0; FocusPaused = false;
-                ShowToast($"{parts[2]}-minute session started");
-                Bloub.React(Mascot.BloubState.Hexagon, Clock, 1.6);
-                break;
-            case "focus" when parts.Length > 1 && parts[1] == "reset":
-                FocusElapsed = 0; FocusPaused = false; ShowToast("Fresh start");
-                break;
-            case "focus":
-                FocusPaused = !FocusPaused;
-                ShowToast(FocusPaused ? "Focus paused" : "Focus resumed");
-                Bloub.React(FocusPaused ? Mascot.BloubState.Sleep : Mascot.BloubState.Hexagon, Clock, 1.8);
-                break;
-            case "allow":
-                PermissionResolved = true;
-                ShowToast("Allowed — Claude continues in portfolio");
-                Bloub.React(Mascot.BloubState.Wink, Clock, 1.8, Mascot.BloubExpressionId.Heureux);
-                break;
-            case "deny":
-                PermissionResolved = true;
-                ShowToast("Denied — Claude was told to stop");
-                Bloub.React(Mascot.BloubState.Alert, Clock, 1.8, Mascot.BloubExpressionId.Triste);
+            case "tabs":
+                Bloub.React(Mascot.BloubState.Wink, Clock, 1.0, Mascot.BloubExpressionId.Heureux);
+                OpenTeam();
                 break;
             case "limits":
                 Limits.Refresh(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
                 ShowCheck("Checking your limits...", () => Limits.Probing ? null : Limits.Error is { } err ? (err, false) : ("Limits updated", true));
                 break;
-            case "agent":
-                OpenTeam();
-                break;
-            case "clip": ShowToast("Copied to clipboard"); Bloub.React(Mascot.BloubState.Wink, Clock, 1.4, Mascot.BloubExpressionId.Heureux); break;
-            case "file": ShowToast("Opening " + parts[1]); Bloub.React(Mascot.BloubState.Comet, Clock, 2.2); break;
             case "bloub":
-                // Clicking Bloub takes you to your team of agents (in the gallery it's just a poke).
-                if (Mode == Mode.Gallery) Bloub.Poke(Clock);
-                else
-                {
-                    Bloub.React(Mascot.BloubState.Wink, Clock, 1.0, Mascot.BloubExpressionId.Heureux);
-                    if (Mode == Mode.Agents) { Team.SetView(TeamView.Grid); FocusField(null); } else OpenTeam();
-                }
+                // Clicking Bloub takes you to your team of agents.
+                Bloub.React(Mascot.BloubState.Wink, Clock, 1.0, Mascot.BloubExpressionId.Heureux);
+                if (Mode == Mode.Agents) { Team.SetView(TeamView.Grid); FocusField(null); } else OpenTeam();
                 break;
-            case "g":
-                switch (parts[1])
-                {
-                    case "prev": Bloub.GalleryStep(-1, Clock); Bloub.GalleryAuto = false; break;
-                    case "next": Bloub.GalleryStep(1, Clock); Bloub.GalleryAuto = false; break;
-                    case "mood": Bloub.MoodIndex = (Bloub.MoodIndex + 1) % BloubHost.Moods.Length; break;
-                    case "shape": Bloub.ShapeIndex = (Bloub.ShapeIndex + 1) % BloubHost.Shapes.Length; break;
-                    case "auto": Bloub.GalleryAuto = !Bloub.GalleryAuto; break;
-                    case "pick": Bloub.GalleryIndex = int.Parse(parts[2]); Bloub.GalleryAuto = false; break;
-                }
-                break;
-            case "expand": SetMode(Mode.Full); break;
         }
     }
 
@@ -962,12 +762,9 @@ public sealed class IslandModel
                 if (p[1] == "clear") { Pocket.Clear(); ShowToast("Pocket emptied"); Bloub.React(Mascot.BloubState.Idle, Clock, 0.95, Mascot.BloubExpressionId.Bof); return true; }
                 if (p[1] == "do" && p.Length > 2)
                 {
-                    // the Claude button: pressed, it comes apart into the three things Claude can do
-                    if (p[2] == "claude") { Pocket.ToggleAsk(this); return true; }
                     if (Pocket.Current is { } cur)
                     {
                         string? said = Pocket.Run(this, [cur], p[2]);
-                        Pocket.AskOpen = false;
                         if (said != null) { ShowToast(said); Bloub.React(Mascot.BloubState.Wink, Clock, 1.2, Mascot.BloubExpressionId.Heureux); }
                     }
                     return true;
@@ -989,100 +786,4 @@ public sealed class IslandModel
         return false;
     }
 
-    /// <summary>Clicks that belong to the dashboard's tabs and their panels.</summary>
-    bool ActTabs(string[] p)
-    {
-        var tb = Tabs;
-        int N(int i) => p.Length > i && int.TryParse(p[i], out int n) ? n : -1;
-        switch (p[0])
-        {
-            case "tabs":
-                switch (p[1])
-                {
-                    case "edit": if (Maker.Active) Maker.Cancel(this); else tb.SetEditing(this, !tb.Editing); break;
-                    case "team": Bloub.React(Mascot.BloubState.Wink, Clock, 1.0, Mascot.BloubExpressionId.Heureux); OpenTeam(); break;
-                    case "toggle": tb.Toggle(this, p[2]); break;
-                    case "preset": tb.ApplyPreset(this, N(2)); break;
-                }
-                return true;
-            case "tf":
-                FocusField(p[1] == "task" ? tb.TaskField : tb.NoteField);
-                return true;
-            case "tasks":
-                switch (p[1])
-                {
-                    case "clear": tb.ClearDone(); break;
-                    case "add": tb.Submit(this, tb.TaskField); FocusField(tb.TaskField); break;
-                    case "del": tb.DeleteTask(N(2)); break;
-                    default: tb.ToggleTask(this, N(2)); break;
-                }
-                return true;
-            case "note" when N(2) is int ni && ni >= 0 && ni < tb.Notes.Count:
-                if (p[1] == "del") { tb.DeleteNote(ni); ShowToast("Note deleted"); }
-                else if (Shell.SetClipboard(Hwnd, tb.Notes[ni].Text)) { ShowToast("Copied"); Bloub.React(Mascot.BloubState.Wink, Clock, 1.2, Mascot.BloubExpressionId.Heureux); }
-                return true;
-            case "sw":
-                switch (p[1])
-                {
-                    case "toggle": tb.SwRunning = !tb.SwRunning; break;
-                    case "lap": tb.Laps.Add(tb.SwElapsed); break;
-                    case "reset": tb.SwElapsed = 0; tb.Laps.Clear(); tb.SwRunning = false; break;
-                }
-                return true;
-            case "cd":
-                switch (p[1])
-                {
-                    case "len": tb.CdLength = tb.CdLeft = N(2) * 60; tb.CdRunning = false; break;
-                    case "toggle":
-                        if (tb.CdLeft <= 0) tb.CdLeft = tb.CdLength;
-                        tb.CdRunning = !tb.CdRunning;
-                        if (tb.CdRunning) Bloub.React(Mascot.BloubState.Thinking, Clock, 1.2);
-                        break;
-                    case "reset": tb.CdLeft = tb.CdLength; tb.CdRunning = false; break;
-                }
-                return true;
-            case "cal":
-                tb.MonthOffset = p[1] switch { "prev" => tb.MonthOffset - 1, "next" => tb.MonthOffset + 1, _ => 0 };
-                return true;
-            case "song" when N(1) >= 0:
-                SongIndex = N(1) % Songs.Length; TrackPos = 0; Playing = true; Face.Blink();
-                return true;
-            case "proj" when N(2) is int pi && pi >= 0 && pi < tb.Projects.Count:
-            {
-                var path = tb.Projects[pi];
-                if (Showcase.On && p[1] != "agent") { ShowToast("Showcase mode: nothing opens"); return true; }
-                switch (p[1])
-                {
-                    case "open" or "folder": Shell.OpenFolder(path); ShowToast("Opened the folder"); break;
-                    case "editor": Shell.OpenInEditor(path); ShowToast($"Opening in {Shell.EditorName}"); break;
-                    case "agent": Team.NewAgentIn(this, path); break;
-                }
-                return true;
-            }
-            case "srv" when N(2) is int port && tb.Servers.FirstOrDefault(x => x.Port == port) is { } s:
-            {
-                if (p[1] == "stop") tb.StopServer(this, s);
-                else if (!s.Web) return true;
-                else if (Showcase.On) ShowToast("Showcase mode: nothing opens");
-                else { TabBar.Open($"http://localhost:{s.Port}"); ShowToast($"Opening localhost:{s.Port}"); }
-                return true;
-            }
-            case "dl" when N(2) is int di && di >= 0 && di < tb.Downloads.Count:
-            {
-                var f = tb.Downloads[di];
-                if (Showcase.On) { ShowToast("Showcase mode: nothing opens"); return true; }
-                if (p[1] == "show") TabBar.Reveal(f.Path);
-                else if (!f.Partial) { TabBar.Open(f.Path); Bloub.React(Mascot.BloubState.Comet, Clock, 1.6); }
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public void ToggleSleep()
-    {
-        bool sleepy = Face.Sleepy.Target < 0.5f;
-        Face.SetExpression(sleepy ? Expression.Sleepy : Expression.Neutral);
-        if (sleepy) SetMode(Mode.Dormant);
-    }
 }
