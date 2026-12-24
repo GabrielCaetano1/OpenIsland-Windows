@@ -3,9 +3,9 @@ using System.Runtime.InteropServices;
 namespace Island.Lab.Platform;
 
 /// <summary>
-/// Brings the terminal that hosts a Claude Code session to the front. Walks up the process tree
-/// (claude → shell → OpenConsole/ptyhost → Windows Terminal / VS Code / conhost…) until a process owns
-/// a visible top-level window; falls back to the console window attached to the process.
+/// Brings the terminal that hosts a conversation to the front. Its console knows its window: the classic one is that
+/// window, and Windows Terminal owns the hidden one it gives each tab. For the others (VS Code…), walks up the process tree
+/// (claude → shell → ptyhost → the app) until a process owns a visible top-level window.
 /// </summary>
 public static class Terminal
 {
@@ -13,11 +13,14 @@ public static class Terminal
     {
         try
         {
+            if (ConsoleHost(pid) is not 0 and var host) return Activate(host);
             var parents = Processes.Parents();
             int p = pid;
             var chain = new List<int>();
             for (int depth = 0; depth < 8 && p > 4; depth++)
             {
+                // (opened from the Start menu or a folder: what is above is the desktop, not a terminal)
+                if (Path.GetFileName(ExePath(p)) is { } exe && exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)) break;
                 chain.Add(p);
                 var hwnd = TopWindowOf(p);
                 if (hwnd != 0) return Activate(hwnd);
@@ -33,17 +36,20 @@ public static class Terminal
                 var hwnd = TopWindowWhere(wp => string.Equals(ExePath((int)wp), exe, StringComparison.OrdinalIgnoreCase));
                 if (hwnd != 0) return Activate(hwnd);
             }
-            // Classic console (conhost): the window belongs to conhost, not to the parent chain.
-            FreeConsole();
-            if (AttachConsole((uint)pid))
-            {
-                var hwnd = GetConsoleWindow();
-                FreeConsole();
-                if (hwnd != 0) return Activate(hwnd);
-            }
         }
         catch (Exception ex) { Diag.Log("terminal focus: " + ex.Message); }
         return false;
+    }
+
+    /// <summary>The visible window this process's console is shown in; 0 when it has none of its own (VS Code's terminal).</summary>
+    static nint ConsoleHost(int pid)
+    {
+        FreeConsole();
+        if (!AttachConsole((uint)pid)) return 0;
+        var hwnd = GetConsoleWindow();
+        if (hwnd != 0) hwnd = GetAncestor(hwnd, 3 /* GA_ROOTOWNER */);
+        FreeConsole();
+        return hwnd != 0 && IsWindowVisible(hwnd) ? hwnd : 0;
     }
 
     /// <summary>Opens a conversation in the Claude app (its own link, the one its taskbar menu uses) and brings the app forward.</summary>
@@ -119,6 +125,7 @@ public static class Terminal
     [DllImport("user32")] static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32")] static extern bool IsIconic(nint hwnd);
     [DllImport("user32")] static extern nint GetWindow(nint hwnd, uint cmd);
+    [DllImport("user32")] static extern nint GetAncestor(nint hwnd, uint which);
     [DllImport("user32")] static extern int GetWindowTextLengthW(nint hwnd);
     [DllImport("user32")] static extern bool ShowWindow(nint hwnd, int cmd);
     [DllImport("user32")] static extern bool SetForegroundWindow(nint hwnd);
