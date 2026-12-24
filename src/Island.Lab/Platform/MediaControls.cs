@@ -226,7 +226,7 @@ public sealed unsafe class MediaControls : IDisposable
 
     static readonly (string Part, string Name)[] Apps =
     [
-        ("spotify", "Spotify"), ("chrome", "Chrome"), ("msedge", "Edge"), ("brave", "Brave"), ("firefox", "Firefox"), ("308046B0AF4A39CB", "Firefox"),
+        ("spotify", "Spotify"), ("youtube", "YouTube"), ("chrome", "Chrome"), ("msedge", "Edge"), ("brave", "Brave"), ("firefox", "Firefox"), ("308046B0AF4A39CB", "Firefox"),
         ("opera", "Opera"), ("vlc", "VLC"), ("ZuneMusic", "Media Player"), ("AppleMusic", "Apple Music"), ("deezer", "Deezer"),
     ];
 

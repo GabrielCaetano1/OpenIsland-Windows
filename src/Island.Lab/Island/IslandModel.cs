@@ -705,7 +705,8 @@ public sealed class IslandModel
         return Music.InPill && !Retracted && !Peeking && x is > 0 and < Scenes.MusicPillW;
     }
 
-    void OpenFromPill(Vector2 p) { if (OnPocketBadge(p)) OpenPage("pocket"); else if (OnMusicBadge(p)) OpenPage("music"); else OpenTeam(); }
+    /// <summary>What the pill opens: your agents, or the music while it plays if you chose so (an agent that needs you still comes first).</summary>
+    void OpenFromPill(Vector2 p) { if (OnPocketBadge(p)) OpenPage("pocket"); else if (OnMusicBadge(p) || Prefs.MusicFirst && Music.Leads && !Team.AnyNeeds) OpenPage("music"); else OpenTeam(); }
 
     public void PressDown()
     {

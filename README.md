@@ -51,7 +51,7 @@ Quando um agente termina, o Bloub, o mascote, sai da pílula e avisa ao lado do 
 <img src="docs/media/slim-settings.png" alt="Página de ajustes, com comportamento, abertura e aparência" width="640">
 
 - **Abertura:** manual, junto com o Windows, ou junto com o Claude. Nesse último caso o app inicia escondido com o Windows, aparece quando o Claude abre e some quando ele é encerrado.
-- **Comportamento:** abrir ao passar o mouse ou só no clique, tempo de espera, recolher sobre janelas, aviso ao terminar e música na pílula.
+- **Comportamento:** abrir ao passar o mouse ou só no clique, tempo de espera, recolher sobre janelas, aviso ao terminar, música na pílula e prioridade para a música, que faz a pílula abrir na página Music enquanto o Spotify ou o YouTube toca. O Windows não informa o site, então qualquer áudio do navegador conta.
 - **Aparência:** cor de destaque, tom do fundo e tamanho da pílula.
 
 As escolhas ficam em `%APPDATA%\Island\preferences.json`.

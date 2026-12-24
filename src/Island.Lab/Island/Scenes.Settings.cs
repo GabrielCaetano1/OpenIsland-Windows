@@ -39,7 +39,8 @@ public static partial class Scenes
         c.PopLayer();
         Row(c, x, ly, "Fold over windows", "Becomes a thin line over an open window"); Switch(c, m, "fold", x, ly, cw, row); ly += row;
         Row(c, x, ly, "Tell me when an agent finishes", "Bloub flies out to your pointer"); Switch(c, m, "done", x, ly, cw, row); ly += row;
-        Row(c, x, ly, "Music in the pill", "Cover and wave while something plays"); Switch(c, m, "music", x, ly, cw, row);
+        Row(c, x, ly, "Music in the pill", "Cover and wave while something plays"); Switch(c, m, "music", x, ly, cw, row); ly += row;
+        Row(c, x, ly, "Music first", "Opens on Music while Spotify or YouTube plays"); Switch(c, m, "first", x, ly, cw, row);
 
         const float openH = 114;
         Card(c, m, rx, y, cw, openH, "Open the island");

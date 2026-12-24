@@ -31,6 +31,8 @@ public static class Prefs
     public static bool Fold { get; private set; } = true;
     public static bool Announce { get; private set; } = true;
     public static bool MusicInPill { get; private set; } = true;
+    /// <summary>While Spotify or YouTube plays, the pill opens the music instead of your agents.</summary>
+    public static bool MusicFirst { get; private set; }
     static int _delay = 1, _size = 1, _accent, _tone;
 
     public static float HoverDelay => HoverDelays[_delay];
@@ -45,7 +47,7 @@ public static class Prefs
     public static int Index(string key) => key switch
     {
         "start" => (int)Start, "open" => OpenOnHover ? 0 : 1, "delay" => _delay,
-        "fold" => Fold ? 1 : 0, "done" => Announce ? 1 : 0, "music" => MusicInPill ? 1 : 0,
+        "fold" => Fold ? 1 : 0, "done" => Announce ? 1 : 0, "music" => MusicInPill ? 1 : 0, "first" => MusicFirst ? 1 : 0,
         "accent" => _accent, "tone" => _tone, "size" => _size, _ => 0,
     };
 
@@ -58,7 +60,7 @@ public static class Prefs
             {
                 bool B(string k, bool d) => o[k] is JsonValue v && v.TryGetValue(out bool b) ? b : d;
                 int I(string k, int d, int n) => o[k] is JsonValue v && v.TryGetValue(out int i) && i >= 0 && i < n ? i : d;
-                OpenOnHover = B("openOnHover", true); Fold = B("fold", true); Announce = B("announceDone", true); MusicInPill = B("musicInPill", true);
+                OpenOnHover = B("openOnHover", true); Fold = B("fold", true); Announce = B("announceDone", true); MusicInPill = B("musicInPill", true); MusicFirst = B("musicFirst", false);
                 _delay = I("hoverDelay", 1, HoverDelays.Length); _size = I("pillSize", 1, PillScales.Length);
                 _accent = I("accent", 0, Accents.Length); _tone = I("tone", 0, Tones.Length);
                 withClaude = B("withClaude", false);
@@ -80,6 +82,7 @@ public static class Prefs
             case "fold": Fold = i == 1; break;
             case "done": Announce = i == 1; break;
             case "music": MusicInPill = i == 1; break;
+            case "first": MusicFirst = i == 1; break;
             case "accent": _accent = Math.Clamp(i, 0, Accents.Length - 1); break;
             case "tone": _tone = Math.Clamp(i, 0, Tones.Length - 1); break;
             case "size": _size = Math.Clamp(i, 0, PillScales.Length - 1); break;
@@ -104,7 +107,7 @@ public static class Prefs
         var o = new JsonObject
         {
             ["withClaude"] = Start == StartMode.Claude, ["openOnHover"] = OpenOnHover, ["hoverDelay"] = _delay, ["fold"] = Fold,
-            ["announceDone"] = Announce, ["musicInPill"] = MusicInPill, ["accent"] = _accent, ["tone"] = _tone, ["pillSize"] = _size,
+            ["announceDone"] = Announce, ["musicInPill"] = MusicInPill, ["musicFirst"] = MusicFirst, ["accent"] = _accent, ["tone"] = _tone, ["pillSize"] = _size,
         };
         try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(File_))!); } catch { }
         Disk.Write(File_, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

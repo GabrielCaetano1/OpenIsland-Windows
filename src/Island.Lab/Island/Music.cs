@@ -16,6 +16,12 @@ public sealed class Music : IDisposable
     /// <summary>Decoration: Windows says what plays, not how loud each note is.</summary>
     public readonly float[] Bars = [0.15f, 0.15f, 0.15f, 0.15f];
 
+    /// <summary>
+    /// Spotify or YouTube is playing (or was, a few seconds ago). Windows names the program, not the site, so YouTube in
+    /// a browser is any browser that plays something.
+    /// </summary>
+    public bool Leads { get; private set; }
+
     double _playedAt = -100, _barsAt, _pressedAt = -100;
 
     public void Update(IslandModel m, float dt)
@@ -24,6 +30,7 @@ public sealed class Music : IDisposable
         if (m.Clock - _pressedAt > 0.6) Now = _media.Now;
         if (Now is { Playing: true }) _playedAt = m.Clock;
         InPill = Prefs.MusicInPill && Now != null && m.Clock - _playedAt < 4;
+        Leads = Now is { App: "Spotify" or "YouTube" or "Chrome" or "Edge" or "Brave" or "Firefox" or "Opera" } && m.Clock - _playedAt < 4;
         Show.To(InPill ? 1 : 0);
         Show.Step(dt);
 
