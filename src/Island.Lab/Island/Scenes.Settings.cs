@@ -107,7 +107,7 @@ public static partial class Scenes
             Card(c, m, rx, y, cw, h, T("Agents", "Agentes"));
             ly = y + line;
             Tall(rx, ref ly, "approve", T("Approve from the island", "Aprovar pela ilha"), T("Allow or deny here what Claude asks to do", "Permita ou negue aqui o que o Claude pedir"));
-            Tall(rx, ref ly, "others", T("Other agents", "Outros agentes"), T("Watch Antigravity and OpenCode here too", "Acompanhe também o Antigravity e o OpenCode"));
+            Tall(rx, ref ly, "others", T("Other agents", "Outros agentes"), T("Watch Antigravity, Copilot and OpenCode here too", "Acompanhe também o Antigravity, o Copilot e o OpenCode"));
 
             void Tall(float at, ref float ty, string key, string label, string sub)
             {

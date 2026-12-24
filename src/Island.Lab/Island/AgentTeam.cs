@@ -55,7 +55,7 @@ public sealed class Agent
     public string? LastError;
     /// <summary>What to do about <see cref="LastError"/>, when we know.</summary>
     public string? ErrorHelp;
-    /// <summary>The program it belongs to when that is not Claude Code ("OpenCode", "Antigravity"): it can be watched, not asked.</summary>
+    /// <summary>The program it belongs to when that is not Claude Code ("OpenCode", "Copilot", "Antigravity"): it can be watched, not asked.</summary>
     public string? Source;
     /// <summary>You put its alert away without answering: it no longer holds the pill open (the line stays orange).</summary>
     public bool Snoozed;

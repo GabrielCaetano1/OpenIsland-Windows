@@ -5,23 +5,24 @@ using Island.Lab.Platform;
 namespace Island.Lab.Island;
 
 /// <summary>
-/// The conversations of Antigravity and OpenCode, to watch them beside Claude Code's. Only while those programs run, and
-/// only by reading the databases they keep in your user folder (never written, never their sign-in files):
+/// The conversations of Antigravity, Copilot and OpenCode, to watch them beside Claude Code's. Only while those programs run,
+/// and only by reading what they keep of them in your user folder (never written, never their sign-in files):
 /// <list type="bullet">
 /// <item>OpenCode: <c>~/.local/share/opencode/opencode.db</c>. An answer without its end time is one being written.</item>
 /// <item>Antigravity: <c>~/.gemini/antigravity*/conversation_summaries.db</c>, and the state of each conversation's last step.</item>
+/// <item>Copilot (in the terminal): <c>~/.copilot/session-state/&lt;id&gt;/events.jsonl</c>, where it writes each thing as it happens.</item>
 /// </list>
 /// Conversations another agent started are left out, as Claude's subagents are.
 /// </summary>
-public sealed class OtherAgents : IDisposable
+public sealed partial class OtherAgents : IDisposable
 {
     public const string OpenCode = "OpenCode", Antigravity = "Antigravity";
     const int MaxEach = 3;
 
-    /// <summary>Dev (ISLAND_AGENTS_HOME=folder): another user folder, as if both programs were running since 1970.</summary>
+    /// <summary>Dev (ISLAND_AGENTS_HOME=folder): another user folder, as if the programs were running since 1970.</summary>
     static readonly string? DevHome = Environment.GetEnvironmentVariable("ISLAND_AGENTS_HOME");
     static readonly string Home = DevHome ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    static readonly HashSet<string> Exes = new(StringComparer.OrdinalIgnoreCase) { "opencode.exe", "Antigravity.exe", "agy.exe" };
+    static readonly HashSet<string> Exes = new(StringComparer.OrdinalIgnoreCase) { "opencode.exe", "Antigravity.exe", "agy.exe", "copilot.exe" };
 
     volatile IReadOnlyList<SessionInfo> _snapshot = [];
     public IReadOnlyList<SessionInfo> Snapshot => _snapshot;
@@ -36,7 +37,8 @@ public sealed class OtherAgents : IDisposable
         new Thread(Loop) { IsBackground = true, Name = "OtherAgents", Priority = ThreadPriority.BelowNormal }.Start();
     }
 
-    List<Proc> _open = [], _anti = [];
+    List<Proc> _open = [], _anti = [], _copilot = [];
+    bool Any => _open.Count + _anti.Count + _copilot.Count > 0;
 
     void Loop()
     {
@@ -48,18 +50,22 @@ public sealed class OtherAgents : IDisposable
             {
                 if (!Prefs.Others) { if (_snapshot.Count > 0) _snapshot = []; CloseAll(); continue; }
                 if (Environment.TickCount64 >= lookAt) { lookAt = Environment.TickCount64 + 4000; Look(); }
+                // (another language: the steps are worded again)
+                if (_worded != Lang.Version) { _worded = Lang.Version; _ocVersion = -1; CloseCopilot(); if (_copilot.Count > 0) FindCopilot(); }
                 if (_open.Count == 0) CloseOpenCode();
                 if (_anti.Count == 0) CloseAntigravity();
-                if (_open.Count + _anti.Count == 0) { if (_snapshot.Count > 0) _snapshot = []; continue; }
+                if (_copilot.Count == 0) CloseCopilot();
+                if (!Any) { if (_snapshot.Count > 0) _snapshot = []; continue; }
                 var list = new List<SessionInfo>();
                 if (_open.Count > 0) try { ReadOpenCode(list); } catch (Exception ex) { Once(ex); CloseOpenCode(); }
                 if (_anti.Count > 0) try { ReadAntigravity(list); } catch (Exception ex) { Once(ex); CloseAntigravity(); }
+                if (_copilot.Count > 0) try { ReadCopilot(list); } catch (Exception ex) { Once(ex); CloseCopilot(); }
                 list.Sort((a, b) => b.StatusSince.CompareTo(a.StatusSince));
                 _snapshot = list;
             }
             catch (Exception ex) { Once(ex); }
         }
-        while (!_stop.Wait(_open.Count + _anti.Count > 0 ? 1000 : 4000));
+        while (!_stop.Wait(Any ? 1000 : 4000));
         CloseAll();
     }
 
@@ -68,13 +74,17 @@ public sealed class OtherAgents : IDisposable
 
     void Look()
     {
-        if (DevHome != null) { _open = [new(0, DateTime.UnixEpoch, null)]; _anti = _open; return; }
+        if (DevHome != null) { _open = [new(0, DateTime.UnixEpoch, null)]; _anti = _copilot = _open; FindCopilot(); return; }
         var found = Processes.Named(Exes);
         // (a window program is many processes with one name: the first of them is the one the others come from)
         List<Proc> Of(Func<string, bool> mine) => found.Where(p => mine(p.Exe) && !found.Any(q => q.Pid == p.Parent && mine(q.Exe)))
             .Select(p => (p.Pid, Info: Processes.Peek(p.Pid))).Where(p => p.Info != null).Select(p => new Proc(p.Pid, p.Info!.Created, p.Info.Cwd)).ToList();
         _open = Of(e => e.StartsWith("opencode", StringComparison.OrdinalIgnoreCase));
-        _anti = Of(e => !e.StartsWith("opencode", StringComparison.OrdinalIgnoreCase));
+        _anti = Of(e => e.StartsWith("a", StringComparison.OrdinalIgnoreCase));
+        // (its lock names the very process, so the ones started by another Copilot count too)
+        _copilot = found.Where(p => p.Exe.StartsWith("copilot", StringComparison.OrdinalIgnoreCase)).Select(p => (p.Pid, At: Processes.Created(p.Pid)))
+            .Where(p => p.At != null).Select(p => new Proc(p.Pid, p.At!.Value, null)).ToList();
+        FindCopilot();
     }
 
     /// <summary>What was used since the program opened, today at most: older conversations are only history.</summary>
@@ -122,7 +132,6 @@ public sealed class OtherAgents : IDisposable
             _ocTables = _ocDb.Query("select name from sqlite_master where type='table'", r => r.Text(0) ?? "").ToHashSet();
             _ocVersion = -1;
         }
-        if (_worded != Lang.Version) { _worded = Lang.Version; _ocVersion = -1; }   // (another language: the steps are worded again)
         long v = _ocDb.Version();
         if (v != _ocVersion)
         {
@@ -333,7 +342,7 @@ public sealed class OtherAgents : IDisposable
         catch (JsonException) { return ""; }
     }
 
-    void CloseAll() { CloseOpenCode(); CloseAntigravity(); }
+    void CloseAll() { CloseOpenCode(); CloseAntigravity(); CloseCopilot(); }
 
     public void Dispose() => _stop.Set();
 }

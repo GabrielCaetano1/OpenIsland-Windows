@@ -39,7 +39,7 @@ public static class Prefs
     public static bool Keep { get; private set; } = true;
     /// <summary>A chime when an agent finishes or needs you.</summary>
     public static bool Sound { get; private set; }
-    /// <summary>Antigravity and OpenCode are shown beside Claude Code (see <see cref="OtherAgents"/>).</summary>
+    /// <summary>Antigravity, Copilot and OpenCode are shown beside Claude Code (see <see cref="OtherAgents"/>).</summary>
     public static bool Others { get; private set; } = true;
     /// <summary>The screen the island is on ("": the main one).</summary>
     public static string Screen { get; private set; } = "";

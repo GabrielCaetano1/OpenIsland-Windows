@@ -22,7 +22,7 @@ A animação de abertura toca só na primeira vez que o app roda e na primeira v
 
 | Página | O que mostra |
 |---|---|
-| **Agentes** | Cada sessão do Claude Code neste PC, o que ela está fazendo e se está esperando você. Conversas do OpenCode e do Antigravity aparecem junto. |
+| **Agentes** | Cada sessão do Claude Code neste PC, o que ela está fazendo e se está esperando você. Conversas do OpenCode, do Copilot e do Antigravity aparecem junto. |
 | **Música** | O que está tocando no Spotify, no navegador ou em outro player: capa, tempo, voltar, pausar e avançar. |
 | **Uso** | Uso do Claude Code calculado no seu PC. Os limites do plano só são consultados quando você clica. |
 | **Projetos** | Pastas em que você usou o Claude Code, para abrir no Explorer ou no editor. |
@@ -56,7 +56,7 @@ O app está em português e em inglês. Ele segue o idioma do Windows, e você p
 
 - **Abertura:** manual, junto com o Windows, ou junto com o Claude. Nesse último caso o app inicia escondido com o Windows, aparece quando o Claude abre e some quando ele é encerrado.
 - **Avisos:** voo do Bloub ao terminar, aviso que fica até você responder e som. O som toca quando um agente termina ou precisa de você, e vem desligado.
-- **Outros agentes:** mostra as conversas do OpenCode e do Antigravity (veja abaixo). Vem ligado.
+- **Outros agentes:** mostra as conversas do OpenCode, do Copilot e do Antigravity (veja abaixo). Vem ligado.
 - **Aprovar pela ilha:** mostra na ilha os pedidos de permissão, as perguntas e os planos das suas conversas, para responder ali mesmo (veja abaixo). Vem desligado.
 - **Comportamento:** abrir ao passar o mouse ou só no clique, tempo de espera, recolher sobre janelas, música na pílula e prioridade para a música, que faz a pílula abrir na página Música enquanto o Spotify ou o YouTube toca. O Windows não informa o site, então qualquer áudio do navegador conta.
 - **Idioma e monitor:** português ou inglês, e em qual tela a ilha fica. Se a tela escolhida for desligada, a ilha vai para a principal e volta quando ela for ligada de novo.
@@ -75,11 +75,12 @@ Ao ligar **Aprovar pela ilha**, o app acrescenta um gancho (`PermissionRequest`)
 
 ### Outros agentes
 
-As conversas do OpenCode e do Antigravity aparecem ao lado das do Claude Code, enquanto esses programas estão abertos. Dá para acompanhar e ir até a janela deles. Responder e aprovar continuam sendo feitos lá.
+As conversas do OpenCode, do Copilot e do Antigravity aparecem ao lado das do Claude Code, enquanto esses programas estão abertos. Dá para acompanhar e ir até a janela deles. Responder e aprovar continuam sendo feitos lá.
 
 | Programa | O que aparece |
 |---|---|
 | **OpenCode** | Se está trabalhando, cada etapa, as mensagens e a lista de tarefas. |
+| **Copilot** (no terminal) | Se está trabalhando, cada etapa, as mensagens e quando espera você, com o que ele pede. |
 | **Antigravity** | O título da conversa e se está trabalhando, parado ou esperando você. |
 
 A ilha mostra no máximo seis agentes, e os do Claude Code têm prioridade.
@@ -120,6 +121,7 @@ O app não usa WPF, WinForms nem Electron. Ele desenha direto na placa de vídeo
 | Música | Controles de mídia do Windows (`GlobalSystemMediaTransportControls`), chamados por COM |
 | Agentes e uso | Leitura de `~/.claude/sessions` e `~/.claude/projects` |
 | OpenCode e Antigravity | Leitura dos bancos SQLite deles, com o `winsqlite3.dll` do Windows |
+| Copilot | Leitura das conversas em `~/.copilot/session-state` |
 
 O código fica em `src/Island.Lab`. As pastas `design/` e `docs/` são estudos de tela e notas, e não fazem parte do app.
 
@@ -127,7 +129,7 @@ O código fica em `src/Island.Lab`. As pastas `design/` e `docs/` são estudos d
 
 - Não há conta, telemetria nem servidor próprio.
 - O app lê os arquivos do Claude Code e não escreve neles. A única exceção é o gancho de **Aprovar pela ilha**, que vem desligado e só fica no `settings.json` enquanto a ilha está aberta.
-- Do OpenCode e do Antigravity, o app só lê os bancos de conversas, abertos em modo somente leitura. Ele não toca nos arquivos de login deles.
+- Do OpenCode, do Copilot e do Antigravity, o app só lê os registros das conversas, abertos em modo somente leitura. Ele não toca nos arquivos de login deles.
 - Clicar no cartão de limites, ou enviar uma pergunta a um agente pela ilha, usa a sua cota do Claude Code.
 
 ## Referências
