@@ -14,3 +14,6 @@ design/launch/ref/
 
 # launch film renders (rebuilt from design/launch; the timing check carries the reference's audio)
 design/launch/out/
+
+# the built app
+/app/
