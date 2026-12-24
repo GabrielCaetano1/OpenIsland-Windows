@@ -150,7 +150,7 @@ static class Program
             float dt = (float)Math.Min(now - last, 0.05);
             last = now;
 
-            if (!welcomed && now > 0.35 && !Away()) { welcomed = true; if (_demo == null) StartWelcome(_mon); }
+            if (!welcomed && now > 0.35 && !Away()) { welcomed = true; if (_demo == null && (Showcase.On || Prefs.FirstRun())) StartWelcome(_mon); }
             // Dev: ISLAND_DEMO="focus:<agent#>[:plan|files]" or "team" opens a screen without touching the mouse.
             if (_demo != null && now > 2.5) { RunDemo(_demo); _demo = null; }
             if (_demoPlan.Count > 0 && _model.Clock >= _demoPlan[0].At) { var d = _demoPlan[0]; _demoPlan.RemoveAt(0); d.Do(); }

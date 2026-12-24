@@ -78,6 +78,7 @@ public static class Prefs
                 Screen = o["screen"] is JsonValue sv && sv.TryGetValue(out string? sid) ? sid ?? "" : "";
                 _delay = I("hoverDelay", 1, HoverDelays.Length); _size = I("pillSize", 1, PillScales.Length);
                 _accent = I("accent", 0, Accents.Length); _tone = I("tone", 0, Tones.Length);
+                _welcomed = o["welcomed"] is JsonValue wv && wv.TryGetValue(out string? w) ? w ?? "" : "";
                 withClaude = B("withClaude", false);
             }
         }
@@ -112,6 +113,19 @@ public static class Prefs
         Save();
     }
 
+    /// <summary>The version whose opening animation you have seen.</summary>
+    static string _welcomed = "";
+
+    /// <summary>This version runs for the first time (just installed, or updated): the opening animation plays, and not again until the next one.</summary>
+    public static bool FirstRun()
+    {
+        string version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(Prefs).Assembly)?.InformationalVersion ?? "?";
+        if (version == _welcomed) return false;
+        _welcomed = version;
+        Save();
+        return true;
+    }
+
     public static void SetApprove(bool on) { Approve = on; Save(); }
 
     public static void SetStart(StartMode mode)
@@ -132,6 +146,7 @@ public static class Prefs
             ["withClaude"] = Start == StartMode.Claude, ["openOnHover"] = OpenOnHover, ["hoverDelay"] = _delay, ["fold"] = Fold,
             ["announceDone"] = Announce, ["musicInPill"] = MusicInPill, ["musicFirst"] = MusicFirst, ["approve"] = Approve,
             ["keepAlert"] = Keep, ["sound"] = Sound, ["otherAgents"] = Others, ["language"] = _lang, ["screen"] = Screen, ["accent"] = _accent, ["tone"] = _tone, ["pillSize"] = _size,
+            ["welcomed"] = _welcomed,
         };
         try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(File_))!); } catch { }
         Disk.Write(File_, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

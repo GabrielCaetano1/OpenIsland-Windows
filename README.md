@@ -16,6 +16,8 @@ Uma pílula preta no topo da tela do Windows que mostra os seus agentes do Claud
 
 O OpenIsland fica no topo da tela e reúne o que você consulta o dia todo enquanto trabalha com o Claude Code: quais agentes estão rodando, qual está esperando você, a música que está tocando, seus projetos e os servidores locais. Quando você não precisa dele, ele recolhe e vira uma linha fina.
 
+A animação de abertura toca só na primeira vez que o app roda e na primeira vez depois de cada atualização.
+
 ## O que tem
 
 | Página | O que mostra |
