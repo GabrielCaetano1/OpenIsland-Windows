@@ -167,7 +167,8 @@ public sealed class IslandModel
     /// <summary>Banner when a limit passes 80% / 95% (once per level until it resets).</summary>
     void WatchLimits()
     {
-        Limits.Refresh(TimeSpan.FromMinutes(Mode == Mode.Full ? 2 : 10), Mode == Mode.Full ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(2));
+        // Ajuste local: sem consulta automatica de limites (gastava cota do Claude); o clique no cartao continua.
+        // Limits.Refresh(TimeSpan.FromMinutes(Mode == Mode.Full ? 2 : 10), Mode == Mode.Full ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(2));
         Friend.Update(this);
         StepCheck();
         if (Mode == Mode.Dormant && !Hidden && !Welcoming && Updater.TakeNotice() is { } version)
