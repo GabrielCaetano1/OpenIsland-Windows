@@ -9,7 +9,8 @@ namespace Island.Lab.Island;
 /// We read them from the copies the island runs for side questions, and otherwise from a tiny probe (Haiku, no tools,
 /// no MCP, no saved session, about 650 tokens), only when you click the card: nothing asks on its own.
 /// The Fable limit (<c>seven_day_overage_included</c>, "Fable limit" in Claude Code) only comes back on a Fable
-/// reply, so the probe asks Fable instead (~$0.01) when that number is stale.
+/// reply, so the probe asks Fable instead (~$0.01) when that number is stale. On a plan without Fable it is refused
+/// (at no cost) with no number at all: Haiku is asked then, and Fable not again until the island restarts.
 /// </summary>
 public sealed class ClaudeLimits
 {
@@ -17,6 +18,8 @@ public sealed class ClaudeLimits
     public DateTime? FiveResets, WeekResets, FableResets; // local time
     public DateTime UpdatedAt = DateTime.MinValue;
     public string? Error;
+    /// <summary>Your plan has no Fable allowance: Claude only answers with it on usage credits.</summary>
+    public bool FableNeedsCredits { get; private set; }
     public bool Probing => _probing != 0;
 
     int _probing;
@@ -68,65 +71,81 @@ public sealed class ClaudeLimits
     {
         if (Showcase.On) { Showcase.Limits(this); return; }
         var now = DateTime.Now;
-        bool fable = now - _fableAt > fableAge && now - _fableTried > fableAge;
-        // a check that failed (offline, signed out, Claude Code missing) is tried again later and later: 45 s, 90 s,
-        // 3 min… up to 15 min, instead of starting a new Claude process every 45 seconds for as long as it fails
-        var wait = TimeSpan.FromSeconds(Math.Min(900, 45 * Math.Pow(2, Math.Min(_failures, 6))));
-        if (now - UpdatedAt < maxAge && !fable || now - _lastProbe < wait) return;
+        bool fable = !FableNeedsCredits && now - _fableAt > fableAge && now - _fableTried > fableAge;
+        // (only your click asks: after a failed check, signing in and clicking again must really check again)
+        if (now - UpdatedAt < maxAge && !fable || now - _lastProbe < TimeSpan.FromSeconds(_failed ? 5 : 45)) return;
         if (Interlocked.Exchange(ref _probing, 1) == 1) return;
         _lastProbe = now;
         _askFable = fable;
+        Error = null;
         if (fable) _fableTried = now;
         new Thread(Probe) { IsBackground = true, Name = "ClaudeLimits", Priority = ThreadPriority.BelowNormal }.Start();
     }
 
-    int _failures;
+    bool _failed;
 
     void Probe()
     {
+        var before = UpdatedAt;
         try
         {
-            var psi = new ProcessStartInfo(AgentRunner.ClaudeExe())
-            {
-                WorkingDirectory = Path.GetTempPath(),
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
-            };
-            foreach (var a in new[] { "-p", "ok", "--model", _askFable ? "fable" : "haiku", "--system-prompt", "Reply with: ok", "--tools", "",
-                                      "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
-                                      "--no-session-persistence", "--output-format", "stream-json", "--verbose" })
-                psi.ArgumentList.Add(a);
-            foreach (var k in psi.Environment.Keys.ToList())
-                if (k.StartsWith("CLAUDE_CODE_", StringComparison.OrdinalIgnoreCase) || k.Equals("CLAUDECODE", StringComparison.OrdinalIgnoreCase))
-                    psi.Environment.Remove(k);
-            var before = UpdatedAt;
-            Diag.Log("limits probe: start" + (_askFable ? " (fable)" : ""));
-            using var p = Process.Start(psi)!;
-            // it is a background errand: it must never take the processor from what you are doing (or from the island)
-            try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
-            p.StandardInput.Close();
-            _ = p.StandardError.ReadToEndAsync();
-            var read = Task.Run(() =>
-            {
-                string? line;
-                while ((line = p.StandardOutput.ReadLine()) != null)
-                {
-                    // the result line closes the reply: every limit it carried has been read by now
-                    if (line.Contains("\"type\":\"result\"")) break;
-                    if (!line.Contains("rate_limit_event")) continue;
-                    try { using var doc = JsonDocument.Parse(line); Apply(doc.RootElement); } catch { }
-                }
-            });
-            // the numbers are all we came for: Claude shutting down afterwards (0.7 s on a good day, 30 s on a bad one)
-            // is not worth waiting for, and "Checking your limits..." stays up for as long as this runs
-            if (!read.Wait(30000)) Error = "Limits check timed out";
-            try { if (!p.HasExited) p.Kill(true); } catch { }
-            if (DateTime.Now - UpdatedAt > TimeSpan.FromMinutes(1) && Error == null) Error = "Couldn't read your limits";
-            _failures = UpdatedAt > before ? 0 : _failures + 1;
-            Diag.Log("limits probe: " + (UpdatedAt > before ? "ok" : Error ?? "nothing"));
+            if (_askFable) Ask("fable");
+            // Fable refused, or its reply came without the windows: Haiku always has the other two
+            if (UpdatedAt == before && Error == null) Ask("haiku");
+            if (UpdatedAt == before) Error ??= "Couldn't read your limits";
         }
-        catch (Exception ex) { Error = "Couldn't run claude"; _failures++; Diag.Log("limits probe: " + ex.Message); }
-        finally { Interlocked.Exchange(ref _probing, 0); }
+        catch (Exception ex) { Error = "Couldn't run claude"; Diag.Log("limits probe: " + ex.Message); }
+        finally
+        {
+            _failed = UpdatedAt == before;
+            Diag.Log("limits probe: " + (_failed ? Error : "ok") + (FableNeedsCredits ? " (Fable needs credits)" : ""));
+            Interlocked.Exchange(ref _probing, 0);
+        }
+    }
+
+    /// <summary>One tiny question to <paramref name="model"/>, for the limits that come with its answer.</summary>
+    void Ask(string model)
+    {
+        var psi = new ProcessStartInfo(AgentRunner.ClaudeExe())
+        {
+            WorkingDirectory = Path.GetTempPath(),
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+        };
+        foreach (var a in new[] { "-p", "ok", "--model", model, "--system-prompt", "Reply with: ok", "--tools", "",
+                                  "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
+                                  "--no-session-persistence", "--output-format", "stream-json", "--verbose" })
+            psi.ArgumentList.Add(a);
+        foreach (var k in psi.Environment.Keys.ToList())
+            if (k.StartsWith("CLAUDE_CODE_", StringComparison.OrdinalIgnoreCase) || k.Equals("CLAUDECODE", StringComparison.OrdinalIgnoreCase))
+                psi.Environment.Remove(k);
+        Diag.Log($"limits probe: asking {model}");
+        using var p = Process.Start(psi)!;
+        // it is a background errand: it must never take the processor from what you are doing (or from the island)
+        try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+        p.StandardInput.Close();
+        _ = p.StandardError.ReadToEndAsync();
+        var read = Task.Run(() =>
+        {
+            string? line;
+            while ((line = p.StandardOutput.ReadLine()) != null)
+            {
+                // the result line closes the reply: every limit it carried has been read by now
+                if (line.Contains("\"type\":\"result\""))
+                {
+                    if (line.Contains("\"is_error\":true")) Diag.Log($"limits probe: {model} refused: {line[..Math.Min(line.Length, 2000)]}");
+                    if (line.Contains("authenticat", StringComparison.OrdinalIgnoreCase) || line.Contains("/login")) Error = "Claude's sign-in has expired";
+                    break;
+                }
+                if (!line.Contains("rate_limit_event")) continue;
+                if (model == "fable" && line.Contains("\"credits_required\"")) FableNeedsCredits = true;
+                try { using var doc = JsonDocument.Parse(line); Apply(doc.RootElement); } catch { }
+            }
+        });
+        // the numbers are all we came for: Claude shutting down afterwards (0.7 s on a good day, 30 s on a bad one)
+        // is not worth waiting for, and "Checking your limits..." stays up for as long as this runs
+        if (!read.Wait(30000)) Error = "Limits check timed out";
+        try { if (!p.HasExited) p.Kill(true); } catch { }
     }
 }

@@ -271,7 +271,7 @@ public static partial class Scenes
         float lw = (aw - 16) / 3;
         LimitDial(c, x + 8, y + 42, lw, "5-hour", lim.FiveHour, lim.FiveResets, false, grow, unknown);
         LimitDial(c, x + 8 + lw, y + 42, lw, "Weekly", lim.Week, lim.WeekResets, true, grow, unknown);
-        LimitDial(c, x + 8 + 2 * lw, y + 42, lw, "Fable", lim.Fable, lim.FableResets, true, grow, unknown);
+        LimitDial(c, x + 8 + 2 * lw, y + 42, lw, "Fable", lim.Fable, lim.FableResets, true, grow, lim.FableNeedsCredits ? "needs credits" : unknown);
 
         // ---- today
         float bx = x + aw + pad;
