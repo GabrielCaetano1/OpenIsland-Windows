@@ -234,7 +234,7 @@ public sealed partial class AgentTeam
                 if (!_first) Event(a, BloubState.Swirl, BloubExpressionId.Excite, 1.2); // a new session pops in
             }
             a.Pid = s.Pid; a.Cwd = s.Cwd; a.Title = s.Title; a.Prompt = s.Prompt; a.WaitingFor = s.WaitingFor;
-            a.Name = s.Name; a.StartedAt = s.StartedAt; a.AppSession = s.AppSession;
+            a.Name = Safe.Plain(s.Name); a.StartedAt = s.StartedAt; a.AppSession = s.AppSession;
             if (s.Data.LogVersion != a.SeenLogVersion)
             {
                 if (a.SeenLogVersion >= 0 && s.Data.LogVersion > a.SeenLogVersion) { a.LogScroll.Snap(1); a.LogScroll.To(0); }
@@ -277,14 +277,16 @@ public sealed partial class AgentTeam
         foreach (var h in waiting)
         {
             if (h.Session != a.SessionId || h.Gone || h.Reply.Task.IsCompleted) continue;
+            // (a request in a shape nobody expected is Claude's to ask)
+            try { a.Ask = NewAsk(h.Id, h.Tool, h.Input, h.Cwd.TrimEnd('\\').Equals(a.Cwd.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) ? null : h.Cwd); }
+            catch (Exception ex) { Diag.Log($"request left to Claude: {ex.GetType().Name}"); h.Release(); continue; }
             a.Held = h; a.AskStep = 0; a.AskAnswers = new JsonObject();
-            a.Ask = NewAsk(h.Id, h.Tool, h.Input);
             break;
         }
     }
 
-    static PermissionAsk NewAsk(string id, string tool, JsonElement input) => new(id, tool, AskText(tool, input),
-        input.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(input.GetRawText()), AskFull(tool, input));
+    static PermissionAsk NewAsk(string id, string tool, JsonElement input, string? cwd = null) => new(id, tool, Safe.Plain(AskText(tool, input)),
+        input.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(input.GetRawText()), AskFull(tool, input, cwd));
 
     /// <summary>Your answer, to whoever asked. False when Claude had already been answered elsewhere.</summary>
     static bool Answer(Agent a, bool allow, string? why = null, JsonNode? input = null)
@@ -333,7 +335,7 @@ public sealed partial class AgentTeam
                     string tool = req.TryGetProperty("tool_name", out var tn) ? tn.GetString() ?? "a tool" : "a tool";
                     var input = req.TryGetProperty("input", out var inp) ? inp : default;
                     string id = e.GetProperty("request_id").GetString() ?? "";
-                    if (a.ForkOf != null && tool == "ExitPlanMode")
+                    if (a.ForkOf != null && (tool == "ExitPlanMode" || AgentRunner.Writes.Contains(tool)))
                     {
                         // A side question is a read-only copy of your session: it may answer, never start changing things.
                         r.Answer(new PermissionAsk(id, tool, "", null), false,
@@ -409,40 +411,59 @@ public sealed partial class AgentTeam
         return $"use {tool}: {Lower(d)}";
     }
 
-    /// <summary>Everything a request would do, word for word: you should not have to allow what you can't read.</summary>
-    static string? AskFull(string tool, JsonElement input)
+    /// <summary>
+    /// Everything a request would do, word for word: you should not have to allow what you can't read. What matters of a
+    /// known tool comes first; every other field it carries follows by name, so nothing is allowed unseen.
+    /// </summary>
+    static string? AskFull(string tool, JsonElement input, string? cwd)
     {
-        if (input.ValueKind != JsonValueKind.Object || tool == "AskUserQuestion") return null;
-        string? S(string p) => input.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-        string text = tool switch
+        if (tool == "AskUserQuestion" || input.ValueKind == JsonValueKind.Undefined) return null;
+        var sb = new System.Text.StringBuilder();
+        if (input.ValueKind != JsonValueKind.Object) sb.Append(input.GetRawText());
+        else
         {
-            "Bash" or "PowerShell" when S("command") is { } cmd => cmd,
-            "ExitPlanMode" when S("plan") is { } plan => plan,
-            "Write" when S("file_path") is { } f => $"{f}\n({(S("content") ?? "").Count(ch => ch == '\n') + 1} lines; the text is in Claude)",
-            "Edit" or "MultiEdit" when S("file_path") is { } f => $"{f}\n(the change is in Claude)",
-            _ => JsonNode.Parse(input.GetRawText())!.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }),
-        };
-        // (characters that don't show, or that turn the text around, must not hide anything)
-        var sb = new System.Text.StringBuilder(text.Length);
-        foreach (char ch in text.Replace("\r\n", "\n").Trim())
-            sb.Append(ch is '\n' ? ch : ch == '\t' ? ' ' : char.GetUnicodeCategory(ch) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format ? '□' : ch);
-        return sb.ToString();
+            // (a command's own description of itself, and where the plan is saved, are not part of what it does)
+            var shown = tool switch { "Bash" or "PowerShell" => new HashSet<string> { "description" }, "ExitPlanMode" => ["planFilePath"], _ => [] };
+            bool known = tool is "Bash" or "PowerShell" or "ExitPlanMode" or "Write" or "Edit";   // (a no they carry is only the default)
+            void Part(string p, string before = "")
+            {
+                if (!input.TryGetProperty(p, out var v) || v.ValueKind != JsonValueKind.String) return;
+                shown.Add(p); sb.Append(before).Append(v.GetString()).Append('\n');
+            }
+            switch (tool)
+            {
+                case "Bash" or "PowerShell": Part("command"); break;
+                case "ExitPlanMode": Part("plan"); break;
+                case "Write": Part("file_path"); Part("content", "with:\n"); break;
+                case "Edit": Part("file_path"); Part("old_string", "replace:\n"); Part("new_string", "by:\n"); break;
+            }
+            foreach (var f in input.EnumerateObject())
+                if (!shown.Contains(f.Name) && !(known && f.Value.ValueKind is JsonValueKind.False or JsonValueKind.Null))
+                    sb.Append(f.Name).Append(": ").Append(f.Value.ValueKind == JsonValueKind.String ? f.Value.GetString() : f.Value.GetRawText()).Append('\n');
+        }
+        if (!string.IsNullOrEmpty(cwd)) sb.Append("in: ").Append(cwd);
+        return Safe.Plain(sb.ToString().Trim(), lines: true);
     }
 
-    /// <summary>A question the island can't put to you as it is: several answers at once, or more than fit.</summary>
-    static bool TooRich(PermissionAsk ask) => ask.Input?["questions"] is JsonArray qs
-        && qs.Any(q => q?["multiSelect"] is JsonValue v && v.TryGetValue(out bool b) && b || q?["options"] is JsonArray { Count: > 4 });
+    static string? Text(JsonObject o, string p) => o[p] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
+
+    /// <summary>A question the island can't put to you as it is: several answers at once, more than fit, or no answers to pick.</summary>
+    static bool TooRich(PermissionAsk ask)
+    {
+        if (ask.Tool != "AskUserQuestion") return false;
+        if (ask.Input is not JsonObject o || o["questions"] is not JsonArray qs || qs.Count == 0 || Questions(ask).Length != qs.Count) return true;
+        return qs.Any(n => n is not JsonObject q || q["multiSelect"] is JsonValue v && v.TryGetValue(out bool b) && b || q["options"] is JsonArray { Count: > 4 });
+    }
 
     /// <summary>AskUserQuestion input: each question with its option labels.</summary>
     static (string Q, string[] Options)[] Questions(PermissionAsk ask)
     {
-        if (ask.Input?["questions"] is not JsonArray arr) return [];
+        if (ask.Input is not JsonObject o || o["questions"] is not JsonArray arr) return [];
         var list = new List<(string, string[])>();
-        foreach (var q in arr)
+        foreach (var q in arr.OfType<JsonObject>())
         {
-            var text = q?["question"]?.GetValue<string>();
-            var opts = (q?["options"] as JsonArray)?.Select(o => o?["label"]?.GetValue<string>()).OfType<string>().ToArray() ?? [];
-            if (text != null && opts.Length > 0) list.Add((text, opts));
+            var opts = (q["options"] as JsonArray)?.OfType<JsonObject>().Select(x => Text(x, "label")).OfType<string>().ToArray() ?? [];
+            if (Text(q, "question") is { } text && opts.Length > 0) list.Add((text, opts));
         }
         return list.ToArray();
     }
@@ -676,7 +697,7 @@ public sealed partial class AgentTeam
                 if (p.Length < 3 || p[2] != sel.Ask.RequestId) return true;   // (another request took its place under your click)
                 bool allow = p[1] == "allow";
                 if (!Answer(sel, allow)) m.ShowToast("Already answered in Claude");
-                if (!allow && sel.Ask.Input?["file_path"]?.GetValue<string>() is { } denied) sel.Data.Unchange(denied);
+                if (!allow && sel.Ask.Input is JsonObject had && Text(had, "file_path") is { } denied) sel.Data.Unchange(denied);
                 sel.Data.AddLog((allow ? "Allowed: " : "Denied: ") + sel.Ask.Summary);
                 sel.Ask = null;
                 Transition(m, sel, AgentStatus.Working);
@@ -685,8 +706,8 @@ public sealed partial class AgentTeam
                 return true;
             }
             case "file" when sel != null && int.TryParse(p[1], out int fi) && fi < sel.Data.Changes.Count:
-                Shell.OpenFile(sel.Data.Changes[fi].Path, sel.Cwd);
-                m.ShowToast($"Opening {Path.GetFileName(sel.Data.Changes[fi].Path)} in {Shell.EditorName}");
+                if (!Shell.OpenFile(sel.Data.Changes[fi].Path, sel.Cwd)) m.ShowToast("That file isn't on this PC");
+                else m.ShowToast($"Opening {Path.GetFileName(sel.Data.Changes[fi].Path)} in {Shell.EditorName}");
                 return true;
             case "act" when sel != null:
                 Action(m, sel, p[1]);

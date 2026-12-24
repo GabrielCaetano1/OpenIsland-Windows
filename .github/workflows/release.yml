@@ -14,8 +14,8 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: |
             8.0.x
@@ -24,7 +24,11 @@ jobs:
       - name: Version from the tag
         id: v
         shell: pwsh
-        run: echo "version=$('${{ github.ref_name }}'.TrimStart('v'))" >> $env:GITHUB_OUTPUT
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "not a version tag" }
+          echo "version=$($env:TAG.TrimStart('v'))" >> $env:GITHUB_OUTPUT
 
       - name: Publish (self-contained, no .NET needed on the PC)
         run: >
@@ -41,7 +45,7 @@ jobs:
 
       - name: Pack the installer
         run: >
-          vpk pack --packId DynamicIsland --packTitle "Island" --packAuthors "UsoguiH"
+          vpk pack --packId AgentIsland --packTitle "AgentIsland" --packAuthors "GabrielCaetano1"
           --packVersion ${{ steps.v.outputs.version }} --packDir publish --mainExe IslandLab.exe
           --icon src/Island.Lab/Assets/bloub.ico
 

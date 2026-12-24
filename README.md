@@ -59,12 +59,11 @@ As escolhas ficam em `%APPDATA%\Island\preferences.json`.
 
 ### Aprovar pela ilha
 
-Ao ligar **Approve from the island**, o app acrescenta um gancho (`PermissionRequest`) em `~/.claude/settings.json` e guarda ao lado uma cópia do arquivo como estava. Ao desligar, tira o gancho.
+Ao ligar **Approve from the island**, o app acrescenta um gancho (`PermissionRequest`) em `~/.claude/settings.json` e guarda ao lado uma cópia do arquivo como estava. Ao desligar, ou ao fechar a ilha, tira o gancho e a cópia.
 
 - O pedido aparece na ilha e no Claude ao mesmo tempo. Vale a primeira resposta, e o outro lado some.
-- A ilha nunca responde sozinha. Se ela estiver fechada, o Claude pergunta como sempre.
-- O comando aparece inteiro. Se for longo, o botão de permitir só surge depois de rolar até o fim.
-- Em edições de arquivo, a ilha mostra o caminho; a mudança em si fica no Claude.
+- A ilha nunca responde sozinha. Ao fechar, ela tira o gancho, e o Claude pergunta como sempre. Se ela cair, o gancho fica até a próxima abertura, que o troca por outro.
+- O pedido aparece inteiro, inclusive o que muda num arquivo. Se for longo, o botão de permitir só surge depois de rolar até o fim.
 - O gancho só fala com este computador, com uma chave criada na hora.
 
 ## Decisões do projeto
@@ -108,7 +107,7 @@ O código fica em `src/Island.Lab`. As pastas `design/` e `docs/` são estudos d
 ## Privacidade
 
 - Não há conta, telemetria nem servidor próprio.
-- O app lê os arquivos do Claude Code e não escreve neles. Não usa hooks nem altera o `settings.json` do Claude.
+- O app lê os arquivos do Claude Code e não escreve neles. A única exceção é o gancho de **Approve from the island**, que vem desligado e só fica no `settings.json` enquanto a ilha está aberta.
 - Clicar no cartão de limites, ou enviar uma pergunta a um agente pela ilha, usa a sua cota do Claude Code.
 
 ## Referências

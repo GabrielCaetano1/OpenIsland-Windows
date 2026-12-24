@@ -51,9 +51,5 @@ public sealed class TabBar
         catch (Exception ex) { Diag.Log("open: " + ex.Message); }
     }
 
-    public static void Reveal(string path)
-    {
-        try { Process.Start("explorer.exe", $"/select,\"{path}\""); }
-        catch (Exception ex) { Diag.Log("reveal: " + ex.Message); }
-    }
+    public static void Reveal(string path) => Platform.Shell.Reveal(path);
 }

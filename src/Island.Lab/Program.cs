@@ -31,7 +31,7 @@ static class Program
     static void Main()
     {
         // (the installer's hooks: first run after install, after an update, uninstall. Does nothing otherwise.)
-        Velopack.VelopackApp.Build().Run();
+        Velopack.VelopackApp.Build().OnBeforeUninstallFastCallback(_ => Approvals.Unload(force: true)).Run();
         var argv = Environment.GetCommandLineArgs();
         // `IslandLab --done-check <result file> [samples a second]`: the film's Finished as it is now played, sample by sample (dev: no pose may be held)
         if (Array.IndexOf(argv, "--done-check") is > 0 and var dc)
@@ -95,7 +95,7 @@ static class Program
         ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
         _tray = new Tray(_hwnd);
 
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => { _model.Team.Dispose(); _tray?.Dispose(); Disk.Flush(); };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => { Approvals.Unload(); _model.Team.Dispose(); _tray?.Dispose(); Disk.Flush(); };
 
         using var pacer = new Pacer();
         // the loop must wake on every vblank even when other apps keep the CPU busy; it uses little time per tick
@@ -666,6 +666,9 @@ static class Program
                 _shownCursor = CursorId();
                 SetCursor(LoadCursorW(0, _shownCursor));
                 return 1;
+            case 0x0016 /* WM_ENDSESSION */ when hwnd == _hwnd && wParam != 0:
+                Approvals.Unload();   // (Windows is closing: no other goodbye comes)
+                return 0;
             case WM_LBUTTONDOWN:
                 _model.PressDown();
                 return 0;

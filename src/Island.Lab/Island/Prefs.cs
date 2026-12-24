@@ -33,6 +33,8 @@ public static class Prefs
     public static bool MusicInPill { get; private set; } = true;
     /// <summary>While Spotify or YouTube plays, the pill opens the music instead of your agents.</summary>
     public static bool MusicFirst { get; private set; }
+    /// <summary>Claude Code's permission requests are answered from the island (see <see cref="Approvals"/>).</summary>
+    public static bool Approve { get; private set; }
     static int _delay = 1, _size = 1, _accent, _tone;
 
     public static float HoverDelay => HoverDelays[_delay];
@@ -60,7 +62,7 @@ public static class Prefs
             {
                 bool B(string k, bool d) => o[k] is JsonValue v && v.TryGetValue(out bool b) ? b : d;
                 int I(string k, int d, int n) => o[k] is JsonValue v && v.TryGetValue(out int i) && i >= 0 && i < n ? i : d;
-                OpenOnHover = B("openOnHover", true); Fold = B("fold", true); Announce = B("announceDone", true); MusicInPill = B("musicInPill", true); MusicFirst = B("musicFirst", false);
+                OpenOnHover = B("openOnHover", true); Fold = B("fold", true); Announce = B("announceDone", true); MusicInPill = B("musicInPill", true); MusicFirst = B("musicFirst", false); Approve = B("approve", false);
                 _delay = I("hoverDelay", 1, HoverDelays.Length); _size = I("pillSize", 1, PillScales.Length);
                 _accent = I("accent", 0, Accents.Length); _tone = I("tone", 0, Tones.Length);
                 withClaude = B("withClaude", false);
@@ -91,6 +93,8 @@ public static class Prefs
         Save();
     }
 
+    public static void SetApprove(bool on) { Approve = on; Save(); }
+
     public static void SetStart(StartMode mode)
     {
         // (to be there when Claude opens, the island has to be running already: it starts with Windows, out of sight)
@@ -107,7 +111,7 @@ public static class Prefs
         var o = new JsonObject
         {
             ["withClaude"] = Start == StartMode.Claude, ["openOnHover"] = OpenOnHover, ["hoverDelay"] = _delay, ["fold"] = Fold,
-            ["announceDone"] = Announce, ["musicInPill"] = MusicInPill, ["musicFirst"] = MusicFirst, ["accent"] = _accent, ["tone"] = _tone, ["pillSize"] = _size,
+            ["announceDone"] = Announce, ["musicInPill"] = MusicInPill, ["musicFirst"] = MusicFirst, ["approve"] = Approve, ["accent"] = _accent, ["tone"] = _tone, ["pillSize"] = _size,
         };
         try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(File_))!); } catch { }
         Disk.Write(File_, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

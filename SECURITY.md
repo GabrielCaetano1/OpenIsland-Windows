@@ -4,7 +4,7 @@ Island runs on your PC only. It has no server, no account and no telemetry, so t
 
 - reading or writing files it shouldn't
 - running a command you didn't ask for
-- a described tab's recipe reaching somewhere it shouldn't
+- the permission requests of *Approve from the island*: something hidden from you, or answered without your click
 - the installer or the self-update fetching anything other than this repository's releases
 
 ## Reporting a problem

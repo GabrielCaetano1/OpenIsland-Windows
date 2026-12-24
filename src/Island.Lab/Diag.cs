@@ -30,6 +30,7 @@ public static class Diag
     static void Pump()
     {
         var batch = new System.Text.StringBuilder();
+        try { if (new FileInfo(Path) is { Exists: true, Length: > 1 << 20 }) File.Delete(Path); } catch { }   // (it starts over at 1 MB)
         foreach (var first in _lines.GetConsumingEnumerable())
         {
             batch.Clear().Append(first);

@@ -16,7 +16,7 @@ public static class PocketOps
 
     static HttpClient MakeHttp()
     {
-        var h = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 }) { Timeout = TimeSpan.FromSeconds(10) };
+        var h = Platform.Safe.Web(TimeSpan.FromSeconds(10), 4 << 20);
         h.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36");
         h.DefaultRequestHeaders.Accept.ParseAdd("text/html,application/xhtml+xml;q=0.9,*/*;q=0.5");
         h.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-US,en;q=0.8");

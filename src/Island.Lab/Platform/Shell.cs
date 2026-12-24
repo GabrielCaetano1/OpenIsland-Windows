@@ -96,7 +96,7 @@ public static class Shell
     public static void OpenFolder(string path)
     {
         if (!Directory.Exists(path)) return;
-        Start("explorer.exe", path);
+        Start(Safe.Explorer, path);
     }
 
     /// <summary>VS Code or a VS Code-style editor (Cursor, Antigravity…), if installed.</summary>
@@ -127,29 +127,44 @@ public static class Shell
 
     public static void OpenInEditor(string folder)
     {
-        if (Editor is { } e) Start(e, $"\"{folder}\"");
+        if (Editor is { } e) Start(e, folder);
         else OpenFolder(folder);
     }
 
     /// <summary>Opens a file in the editor (never "runs" it); without an editor, shows it in Explorer.</summary>
-    public static void OpenFile(string file, string? folder = null)
+    public static bool OpenFile(string file, string? folder = null)
     {
-        if (Editor is { } e) Start(e, folder != null ? $"\"{folder}\" -g \"{file}\"" : $"-g \"{file}\"");
-        else Start("explorer.exe", $"/select,\"{file}\"");
+        // (the path is whatever a model wrote in the transcript: only a real file of this PC, handed over as one argument)
+        if (!Safe.IsLocalPath(file) || !File.Exists(file)) return false;
+        if (Editor is not { } e) Reveal(file);
+        else if (folder != null) Start(e, folder, "-g", file);
+        else Start(e, "-g", file);
+        return true;
     }
 
     /// <summary>Opens a new PowerShell window that continues a Claude session interactively.</summary>
     public static void ResumeInTerminal(string cwd, string sessionId)
     {
-        var cmd = $"Set-Location -LiteralPath '{cwd.Replace("'", "''")}'; claude --resume {sessionId}";
-        var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = true, WorkingDirectory = cwd };
+        // (the folder is only where it starts: a folder's name must never be read as a command)
+        if (!Guid.TryParse(sessionId, out var id)) return;
+        var cmd = $"claude --resume {id}";
+        var psi = new ProcessStartInfo(Safe.PowerShell) { UseShellExecute = true, WorkingDirectory = cwd };
         psi.ArgumentList.Add("-NoExit");
         psi.ArgumentList.Add("-Command");
         psi.ArgumentList.Add(cmd);
         try { Process.Start(psi); } catch (Exception ex) { Diag.Log("resume terminal: " + ex.Message); }
     }
 
-    static void Start(string exe, string args)
+    /// <summary>Shows a file in its folder.</summary>
+    public static void Reveal(string path)
+    {
+        if (path.Contains('"')) return;
+        // (Explorer reads its command line its own way: the quotes go around the path alone)
+        try { Process.Start(new ProcessStartInfo(Safe.Explorer, $"/select,\"{path}\"") { UseShellExecute = false }); }
+        catch (Exception ex) { Diag.Log("reveal: " + ex.Message); }
+    }
+
+    static void Start(string exe, params string[] args)
     {
         try { Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = false }); }
         catch (Exception ex) { Diag.Log($"start {exe}: {ex.Message}"); }

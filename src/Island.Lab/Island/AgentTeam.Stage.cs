@@ -345,12 +345,17 @@ public sealed partial class AgentTeam
         if (qs.Length > 0)
         {
             head = qs.Length > 1 ? $"Question {Math.Min(a.AskStep, qs.Length - 1) + 1} of {qs.Length}" : "A question for you";
-            body = qs[Math.Min(a.AskStep, qs.Length - 1)].Q;
+            var now = qs[Math.Min(a.AskStep, qs.Length - 1)];
+            body = Safe.Plain(now.Q);
+            // (a question or an answer that would be cut is one to read in Claude)
+            float each = (iw - 62 - 6 * now.Options.Length) / now.Options.Length;
+            if (c.WrappedHeight(body, 15.5f, iw, FontWeight.Bold) > 44) rich = true;
+            else if (now.Options.Sum(l => c.Measure(Safe.Plain(l), 13, FontWeight.SemiBold) + 32) > each * now.Options.Length && now.Options.Any(l => c.Measure(Safe.Plain(l), 13, FontWeight.SemiBold) + 14 > each)) rich = true;
         }
         else if (a.Ask != null)
         {
             bool plan = a.Ask.Tool == "ExitPlanMode";
-            head = plan ? "Its plan · needs your OK" : $"{a.Ask.Tool} · needs your permission";
+            head = plan ? "Its plan · needs your OK" : $"{Safe.Plain(a.Ask.Tool)} · needs your permission";
             code = a.Ask.Full != null || a.Ask.Summary.StartsWith("run: ", StringComparison.Ordinal);
             body = a.Ask.Full ?? (code ? a.Ask.Summary[5..] : "Wants to " + a.Ask.Summary);
         }
@@ -411,10 +416,10 @@ public sealed partial class AgentTeam
             int n = Math.Min(opts.Length, 4);
             float skipW = 62, gap = 6, avail = iw - skipW - gap * n, sum = 0;
             Span<float> ws = stackalloc float[n];
-            for (int i = 0; i < n; i++) { ws[i] = c.Measure(opts[i], 13, FontWeight.SemiBold) + 32; sum += ws[i]; }
+            for (int i = 0; i < n; i++) { ws[i] = c.Measure(Safe.Plain(opts[i]), 13, FontWeight.SemiBold) + 32; sum += ws[i]; }
             if (sum > avail) for (int i = 0; i < n; i++) ws[i] = avail / n;
             float ox = ix;
-            for (int i = 0; i < n; i++) { Button($"ans:{i}:{id}", opts[i], ox, ws[i], i, 0); ox += ws[i] + gap; }
+            for (int i = 0; i < n; i++) { Button($"ans:{i}:{id}", Safe.Plain(opts[i]), ox, ws[i], i, 0); ox += ws[i] + gap; }
             Button("ans:skip:" + id, "Skip", ix + iw - skipW, skipW, n, 1);
         }
         else if (a.Ask != null)
@@ -511,7 +516,7 @@ public sealed partial class AgentTeam
             string full = Path.IsPathRooted(f.Path) ? f.Path : Path.Combine(a.Cwd, f.Path);
             string ext = Path.GetExtension(name);
             // (its real icon when the file is there to ask Windows about; otherwise the icon Windows gives that kind of file)
-            if (!(File.Exists(full) && FileIcon(c, Images.Icon + full, x + 8, y + 7, 18, k)))
+            if (!(Safe.IsLocalPath(full) && File.Exists(full) && FileIcon(c, Images.Icon + full, x + 8, y + 7, 18, k)))
                 FileIcon(c, Images.Kind + "x" + (ext.Length > 1 ? ext : ".txt"), x + 8, y + 7, 18, k);
             float nw = MathF.Min(c.Measure(name, 12.5f, FontWeight.SemiBold), w * 0.5f);
             string edits = f.Edits == 1 ? "1 edit" : $"{f.Edits} edits";

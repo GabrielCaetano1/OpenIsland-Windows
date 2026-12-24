@@ -14,6 +14,7 @@ public sealed class Servers
     double _serversAt = -100;
     /// <summary>Stop needs a second click: (port, until when).</summary>
     public (int Port, double Until) ConfirmStop = (0, 0);
+    int _confirmPid;
 
     /// <summary>A server as the panel draws it: it springs in, eases out once it stops, and shows its buttons on hover.</summary>
     public sealed class ServerAnim(ServerItem item)
@@ -254,13 +255,18 @@ public sealed class Servers
 
     public void StopServer(IslandModel m, ServerItem s)
     {
-        if (ConfirmStop.Port != s.Port || m.Clock > ConfirmStop.Until) { ConfirmStop = (s.Port, m.Clock + 3); return; }
+        if (ConfirmStop.Port != s.Port || _confirmPid != s.Pid || m.Clock > ConfirmStop.Until) { ConfirmStop = (s.Port, m.Clock + 3); _confirmPid = s.Pid; return; }
         ConfirmStop = (0, 0);
         try
         {
             // the demo stops nothing real: the sample server just leaves
             if (Showcase.On) _showcaseStopped.Add(s.Port);
-            else { using var p = System.Diagnostics.Process.GetProcessById(s.Pid); p.Kill(); }
+            else
+            {
+                // (the process you confirmed, and still the one behind that port)
+                if (!Listeners().Any(l => l.port == s.Port && l.pid == s.Pid)) { m.ShowToast("It is no longer running"); _serversAt = m.Clock - 1.5; return; }
+                using var p = System.Diagnostics.Process.GetProcessById(s.Pid); p.Kill();
+            }
             List = List.Where(x => x.Port != s.Port).ToList(); // eases out now, not at the next look
             m.ShowToast($"Stopped {s.Kind} on :{s.Port}");
             m.Bloub.React(Mascot.BloubState.Comet, m.Clock, 1.4);

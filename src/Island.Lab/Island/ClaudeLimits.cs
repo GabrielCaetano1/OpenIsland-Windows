@@ -134,7 +134,7 @@ public sealed class ClaudeLimits
                 // the result line closes the reply: every limit it carried has been read by now
                 if (line.Contains("\"type\":\"result\""))
                 {
-                    if (line.Contains("\"is_error\":true")) Diag.Log($"limits probe: {model} refused: {line[..Math.Min(line.Length, 2000)]}");
+                    if (line.Contains("\"is_error\":true")) Diag.Log($"limits probe: {model} refused: {line[..Math.Min(line.Length, 300)]}");
                     if (line.Contains("authenticat", StringComparison.OrdinalIgnoreCase) || line.Contains("/login")) Error = "Claude's sign-in has expired";
                     break;
                 }

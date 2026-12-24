@@ -555,6 +555,7 @@ public sealed class IslandModel
 
     public void Update(float dt, Vector2 cursor, bool inside)
     {
+        if (!inside) _down = false;   // (a press that left the island is over)
         var pAll = Prof.Start();
         try { UpdateCore(dt, cursor, inside); }
         finally { Prof.Stop("update", pAll); }
@@ -716,8 +717,12 @@ public sealed class IslandModel
     /// <summary>What the pill opens: your agents, or the music while it plays if you chose so (an agent that needs you still comes first).</summary>
     void OpenFromPill(Vector2 p) { if (OnPocketBadge(p)) OpenPage("pocket"); else if (OnMusicBadge(p) || Prefs.MusicFirst && Music.Leads && !Team.AnyNeeds) OpenPage("music"); else OpenTeam(); }
 
+    string? _downHit;
+    bool _down;
+
     public void PressDown()
     {
+        _down = true; _downHit = HoverHit;
         if (HoverHit is { } ph && (ph.StartsWith("pk:row:") || ph.StartsWith("pk:pre:")) && int.TryParse(ph[7..], out int pressKey)) Pocket.Press(this, pressKey);
         if (HoverHit == "bloub") Bloub.PressDown();
         else if (Geometry(Mode).H < 90) Press.To(0.96f, SpringSpec.Press);
@@ -729,6 +734,10 @@ public sealed class IslandModel
     public void Click(Vector2 p)
     {
         IdleTime = 0;
+        // a click is pressed and let go on the same thing: not a drag that ends here, nor a button that came under your finger
+        bool same = _down && _downHit == HoverHit;
+        _down = false; _downHit = null;
+        if (!same) return;
         if (HoverHit is { } id) { Act(id); return; }
         switch (Mode)
         {

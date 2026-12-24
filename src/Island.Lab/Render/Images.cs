@@ -26,7 +26,7 @@ public static class Images
 
     static HttpClient MakeHttp()
     {
-        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var h = Platform.Safe.Web(TimeSpan.FromSeconds(20), 12 << 20);
         h.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) IslandLab/1.0");
         h.DefaultRequestHeaders.Accept.ParseAdd("image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5");
         return h;
@@ -121,8 +121,18 @@ public static class Images
         finally { _gate.Release(); }
     }
 
+    static int _swept;
+
+    /// <summary>Pictures kept on disk go after a month.</summary>
+    static void Sweep()
+    {
+        if (Interlocked.Exchange(ref _swept, 1) == 1) return;
+        try { foreach (var f in new DirectoryInfo(Dir).EnumerateFiles("*.img")) if ((DateTime.UtcNow - f.LastWriteTimeUtc).TotalDays > 30) f.Delete(); } catch { }
+    }
+
     static async Task<byte[]> Bytes(string url)
     {
+        Sweep();
         string file = Path.Combine(Dir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(url)))[..20] + ".img");
         if (File.Exists(file)) { try { return await File.ReadAllBytesAsync(file); } catch { } }
         using var res = await Http.GetAsync(url);

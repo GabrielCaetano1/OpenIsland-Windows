@@ -6,13 +6,14 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Island.Lab.Island;
 
 namespace Island.Lab.Platform;
 
 /// <summary>A question Claude Code is asking you right now ("may I run this?"), held open until you answer it here or there.</summary>
-public sealed class HeldAsk(string session, string tool, JsonElement input)
+public sealed class HeldAsk(string session, string tool, string cwd, JsonElement input)
 {
-    public readonly string Id = Guid.NewGuid().ToString("N"), Session = session, Tool = tool;
+    public readonly string Id = Guid.NewGuid().ToString("N"), Session = session, Tool = tool, Cwd = cwd;
     public readonly JsonElement Input = input;
     public readonly DateTime At = DateTime.UtcNow;
     /// <summary>It is over: answered (here, or in Claude, which then hangs up), or Claude stopped waiting.</summary>
@@ -40,7 +41,8 @@ public sealed class HeldAsk(string session, string tool, JsonElement input)
 /// if there were no hook. The island never answers by itself.
 ///
 /// Only programs of this PC reach the address, and only with the key written in the hook, so a web page cannot fake a
-/// question. The hook in the settings file is the only record of all this: there when the option is on, gone when it is off.
+/// question. The hook is in the settings file only while the island runs, with a new key each time: left there with
+/// nobody listening, another program could take the address and answer in your place.
 /// </summary>
 public static class Approvals
 {
@@ -53,8 +55,10 @@ public static class Approvals
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json"));
 
     static readonly ConcurrentDictionary<string, HeldAsk> _held = new();
-    static TcpListener? _listener;
+    static volatile TcpListener? _listener;
     static byte[] _key = [];
+    const int MaxConnections = 64;
+    static int _connections;
 
     public static bool On => _listener != null;
 
@@ -67,52 +71,95 @@ public static class Approvals
         return l;
     }
 
-    /// <summary>At start: listens if the hook is in Claude's settings.</summary>
+    /// <summary>At start: puts the hook in and listens, if you turned it on. A hook left by a crash is replaced, or taken out.</summary>
     public static void Load()
     {
-        try
-        {
-            if (SettingsFile == null || !File.Exists(SettingsFile) || Read() is not { } root || Ours(root) is not { } hook) return;
-            string? key = hook["headers"]?[KeyHeader]?.GetValue<string>();
-            if (key == null || !Uri.TryCreate(hook["url"]?.GetValue<string>(), UriKind.Absolute, out var url)) return;
-            Listen(url.Port, key);
-        }
+        if (SettingsFile == null) return;
+        try { if (Prefs.Approve) Start(); else TakeOut(); }
         catch (Exception ex) { Diag.Log("approvals: " + ex.Message); }
     }
 
-    /// <summary>Puts the hook in Claude's settings, or takes it out. Returns what to tell you.</summary>
+    /// <summary>At exit: the hook this island put in goes, and Claude asks on its own again. Uninstalling takes out any.</summary>
+    public static void Unload(bool force = false)
+    {
+        if (SettingsFile == null || !_placed && !force) return;
+        try { TakeOut(); } catch (Exception ex) { Diag.Log("approvals: " + ex.Message); }
+        Close();
+    }
+
+    /// <summary>Your switch. Returns what to tell you: it only says off once the hook is really out.</summary>
     public static string Switch(bool on)
     {
         if (SettingsFile == null) return "Not while testing";
-        if (on == On) return on ? "Already on" : "Already off";
+        if (on && On) return "Already on";
         try
         {
-            var root = File.Exists(SettingsFile) ? Read() : new JsonObject();
-            if (root == null) return "Claude's settings file can't be read";
-            Remove(root);
-            if (on)
-            {
-                string key = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-                int port = FirstPort;
-                while (true)
-                    try { Listen(port, key); break; }
-                    catch (SocketException) when (port < FirstPort + 10) { port++; }
-                try { Add(root, port, key); Save(root, backup: true); } catch { Close(); throw; }
-                return "On. Claude's settings were updated";
-            }
-            Save(root, backup: false);
-            Close();
-            return "Off. The hook was taken out of Claude's settings";
+            if (on) Start(); else { TakeOut(); Close(); }
+            Prefs.SetApprove(on);
+            return on ? "On. Claude's settings were updated" : "Off. The hook was taken out of Claude's settings";
         }
+        catch (InvalidDataException) { return "Claude's settings file can't be read"; }
         catch (Exception ex) { Diag.Log("approvals: " + ex.Message); return "Couldn't change Claude's settings"; }
+    }
+
+    static bool _placed;
+
+    static void TakeOut()
+    {
+        if (!File.Exists(SettingsFile)) return;
+        if (Read(out _) is not { } root) throw new InvalidDataException("not a JSON object");
+        if (Ours(root) != null) Edit(Remove);
+        _placed = false;
+        File.Delete(Backup(Target()));   // (as it was again: the copy is of no use, and may hold what you keep in there)
+    }
+
+    static void Start()
+    {
+        string key = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        int port = FirstPort;
+        while (true)
+            try { Listen(port, key); break; }
+            catch (SocketException) when (port < FirstPort + 10) { port++; }
+        try { Edit(root => { Remove(root); Add(root, port, key); }, backup: true); _placed = true; }
+        catch { Close(); throw; }
     }
 
     // ---------------------------------------------------------------- the settings file
 
-    static JsonObject? Read()
+    /// <summary>The file itself, also when it is kept elsewhere through a link.</summary>
+    static string Target() => File.Exists(SettingsFile) ? new FileInfo(SettingsFile!).ResolveLinkTarget(true)?.FullName ?? SettingsFile! : SettingsFile!;
+    static string Backup(string file) => file + ".island-backup";
+
+    static JsonObject? Read(out string text)
     {
-        try { return JsonNode.Parse(File.ReadAllText(SettingsFile!)) as JsonObject; }
+        text = File.ReadAllText(SettingsFile!);
+        try { return JsonNode.Parse(text) as JsonObject; }
         catch (JsonException) { return null; }   // (not ours to repair)
+    }
+
+    /// <summary>Changes the file and nothing else in it. If Claude writes to it meanwhile, starts over from what Claude wrote.</summary>
+    static void Edit(Action<JsonObject> change, bool backup = false)
+    {
+        string file = Target();
+        for (int tries = 0; ; tries++)
+        {
+            bool there = File.Exists(file);
+            string was = "\n";
+            var root = there ? Read(out was) : new JsonObject();
+            if (root == null) throw new InvalidDataException("not a JSON object");
+            if (backup && there && Ours(root) == null) File.Copy(file, Backup(file), true);
+            change(root);
+            string nl = was.Contains("\r\n") ? "\r\n" : "\n", tmp = $"{file}.{Guid.NewGuid():N}.tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            try
+            {
+                File.WriteAllText(tmp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = nl, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + (was.EndsWith('\n') ? nl : ""));
+                if (there && File.ReadAllText(file) != was && tries < 5) continue;
+                if (there) File.Replace(tmp, file, null); else File.Move(tmp, file);   // (Replace keeps who may read it)
+                return;
+            }
+            finally { File.Delete(tmp); }
+        }
     }
 
     static bool IsOurs(JsonNode? hook) => hook is JsonObject h && h["url"] is JsonValue v && v.TryGetValue(out string? u) && u.EndsWith(PathName, StringComparison.Ordinal);
@@ -147,19 +194,6 @@ public static class Approvals
         });
     }
 
-    /// <param name="backup">Keeps the file as it was, beside it (when the hook goes in: a copy with the hook is of no use).</param>
-    static void Save(JsonObject root, bool backup)
-    {
-        // (a settings file kept elsewhere through a link stays a link)
-        string file = File.Exists(SettingsFile) ? new FileInfo(SettingsFile).ResolveLinkTarget(true)?.FullName ?? SettingsFile! : SettingsFile!;
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        if (backup && File.Exists(file)) File.Copy(file, file + ".island-backup", true);
-        // (same line ends as before: nothing but the hook should change in the file)
-        string was = File.Exists(file) ? File.ReadAllText(file) : "\n", nl = was.Contains("\r\n") ? "\r\n" : "\n", tmp = file + ".island-tmp";
-        File.WriteAllText(tmp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = nl, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + (was.EndsWith('\n') ? nl : ""));
-        File.Move(tmp, file, true);
-    }
-
     // ---------------------------------------------------------------- the address
 
     static void Listen(int port, string key)
@@ -182,8 +216,15 @@ public static class Approvals
 
     static async Task Accept(TcpListener l)
     {
-        try { while (true) _ = Task.Run(Serve(await l.AcceptTcpClientAsync())); }
-        catch (Exception ex) when (ex is ObjectDisposedException or SocketException or InvalidOperationException) { }
+        while (_listener == l)
+            try
+            {
+                var c = await l.AcceptTcpClientAsync();
+                if (Interlocked.Increment(ref _connections) > MaxConnections) { Interlocked.Decrement(ref _connections); c.Dispose(); continue; }
+                _ = Task.Run(async () => { try { await Serve(c)(); } finally { Interlocked.Decrement(ref _connections); } });
+            }
+            catch (SocketException) when (_listener == l) { await Task.Delay(200); }   // (a caller that gave up at the door)
+            catch (Exception ex) when (ex is ObjectDisposedException or SocketException or InvalidOperationException) { return; }
     }
 
     static Func<Task> Serve(TcpClient client) => async () =>
@@ -200,7 +241,7 @@ public static class Approvals
             if (Str(o, "hook_event_name") != "PermissionRequest" || Str(o, "session_id") is not { } session || Str(o, "tool_name") is not { } tool)
             { await Respond(s, "200 OK", "{}"); return; }
 
-            var ask = new HeldAsk(session, tool, o.TryGetProperty("tool_input", out var ti) ? ti.Clone() : default);
+            var ask = new HeldAsk(session, tool, Str(o, "cwd") ?? "", o.TryGetProperty("tool_input", out var ti) ? ti.Clone() : default);
             _held[ask.Id] = ask;
             JsonObject? decision = null;
             try

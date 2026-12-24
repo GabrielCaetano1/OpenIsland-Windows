@@ -31,6 +31,9 @@ public sealed class AgentRunner : IDisposable
     /// <param name="cwd">Project folder the agent works in.</param>
     /// <param name="resume">Session to continue (with <paramref name="fork"/>: a copy, the original is untouched).</param>
     /// <param name="permissionMode">null = your default from settings; "plan" = read-only; "acceptEdits"…</param>
+    /// <summary>What a side question may not do: it is a copy that reads and answers.</summary>
+    public static readonly string[] Writes = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell"];
+
     public AgentRunner(string cwd, string? resume = null, bool fork = false, string? permissionMode = null, string? model = null)
     {
         Cwd = cwd;
@@ -49,6 +52,8 @@ public sealed class AgentRunner : IDisposable
         foreach (var a in new[] { "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio" })
             psi.ArgumentList.Add(a);
         if (resume != null) { psi.ArgumentList.Add("--resume"); psi.ArgumentList.Add(resume); if (fork) psi.ArgumentList.Add("--fork-session"); }
+        // (plan mode alone would still let through what your own allow rules do)
+        if (permissionMode == "plan") { psi.ArgumentList.Add("--disallowedTools"); psi.ArgumentList.Add(string.Join(",", Writes)); }
         if (permissionMode != null) { psi.ArgumentList.Add("--permission-mode"); psi.ArgumentList.Add(permissionMode); }
         if (model != null) { psi.ArgumentList.Add("--model"); psi.ArgumentList.Add(model); }
         // Don't let the child think it is nested inside another Claude Code session.
@@ -68,7 +73,7 @@ public sealed class AgentRunner : IDisposable
     {
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
         {
-            try { var p = Path.Combine(dir.Trim(), "claude.exe"); if (File.Exists(p)) return p; } catch { }
+            try { var p = Path.Combine(dir.Trim(), "claude.exe"); if (Path.IsPathFullyQualified(p) && File.Exists(p)) return p; } catch { }
         }
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         string[] known =
@@ -76,7 +81,7 @@ public sealed class AgentRunner : IDisposable
             Path.Combine(appData, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "claude.exe"),
         ];
-        return known.FirstOrDefault(File.Exists) ?? "claude.exe";
+        return known.FirstOrDefault(File.Exists) ?? known[^1];
     }
 
     void ReadOut()
