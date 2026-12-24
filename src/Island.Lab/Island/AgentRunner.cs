@@ -7,7 +7,8 @@ using System.Text.Json.Nodes;
 namespace Island.Lab.Island;
 
 /// <summary>A tool call waiting for your Allow / Deny.</summary>
-public sealed record PermissionAsk(string RequestId, string Tool, string Summary, JsonNode? Input);
+/// <param name="Full">All of what it wants to do, to read before you allow it (null: the summary says it all).</param>
+public sealed record PermissionAsk(string RequestId, string Tool, string Summary, JsonNode? Input, string? Full = null);
 
 /// <summary>
 /// One Claude agent launched by the island: a headless <c>claude -p</c> process speaking stream-json both

@@ -99,6 +99,14 @@ public sealed class IslandModel
         return Hovered && r.Contains(Cursor.X, Cursor.Y);
     }
 
+    /// <summary>Dev: presses the button on screen whose id starts with <paramref name="start"/>. False when there is none.</summary>
+    public bool PressHit(string start)
+    {
+        int i = _hits.FindLastIndex(h => h.id.StartsWith(start, StringComparison.Ordinal));
+        if (i >= 0) Act(_hits[i].id);
+        return i >= 0;
+    }
+
     public void EndHits()
     {
         HoverHit = null;
@@ -778,7 +786,8 @@ public sealed class IslandModel
                 else { TabBar.Open($"http://localhost:{port}"); ShowToast($"Opening localhost:{port}"); }
                 break;
             case "set" when parts.Length > 2 && int.TryParse(parts[2], out int choice):
-                Prefs.Set(parts[1], choice);
+                if (parts[1] == "approve") ShowToast(Platform.Approvals.Switch(choice == 1));
+                else Prefs.Set(parts[1], choice);
                 break;
             case "limits":
                 Limits.Refresh(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));

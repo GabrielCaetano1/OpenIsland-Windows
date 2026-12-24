@@ -47,7 +47,7 @@ public static class Prefs
     public static int Index(string key) => key switch
     {
         "start" => (int)Start, "open" => OpenOnHover ? 0 : 1, "delay" => _delay,
-        "fold" => Fold ? 1 : 0, "done" => Announce ? 1 : 0, "music" => MusicInPill ? 1 : 0, "first" => MusicFirst ? 1 : 0,
+        "fold" => Fold ? 1 : 0, "done" => Announce ? 1 : 0, "music" => MusicInPill ? 1 : 0, "first" => MusicFirst ? 1 : 0, "approve" => Approvals.On ? 1 : 0,
         "accent" => _accent, "tone" => _tone, "size" => _size, _ => 0,
     };
 

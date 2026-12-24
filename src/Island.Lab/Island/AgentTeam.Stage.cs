@@ -33,6 +33,8 @@ public sealed partial class AgentTeam
     string _nowText = "", _deckKey = "";
     double _nowAt = -10, _deckAt = -10, _trailAt = -10;
     int _trailN;
+    float _askGrow;                    // how much taller the island is to show a long request
+    string _askRead = "";              // the long request you have read to its end
     readonly Spring _acts = new(0, new SpringSpec(0.34f, 1f), 0.002f);
 
     /// <summary>A sheet is showing (the island is a little taller for it). What he needs from you always comes first.</summary>
@@ -55,7 +57,7 @@ public sealed partial class AgentTeam
     static string NowLine(Agent a) => a.Status switch
     {
         AgentStatus.Working => a.Data.Log.Count > 0 ? a.Data.Log[^1] : "Thinking…",
-        AgentStatus.NeedsYou => a.Ask == null ? "Needs you in its terminal" : a.Ask.Tool == "AskUserQuestion" ? "Has a question for you" : "Needs your permission",
+        AgentStatus.NeedsYou => a.Ask == null ? (a.AppSession != null ? "Needs you in Claude" : "Needs you in its terminal") : a.Ask.Tool == "AskUserQuestion" ? "Has a question for you" : "Needs your permission",
         AgentStatus.Done => "Finished",
         AgentStatus.Ended => a.LastError ?? "Stopped",
         _ => "Ready for your next message",
@@ -334,11 +336,11 @@ public sealed partial class AgentTeam
     /// <summary>What he needs from you: a question with its answers, a permission, or a trip to its terminal.</summary>
     void AskBubble(Canvas c, IslandModel m, Agent a, float x, float top, float w, float cx, Color4 agd, float since, float k0)
     {
-        _scrollMax = 0;
         var keep = BubblePop(c, cx, top, since, out float pk);
         float k = k0 * pk, ix = x + 18, iw = w - 36;
-        bool live = since > 0.3f;
+        bool live = since > 0.5f;   // (nothing that has just appeared can be pressed)
         string head, body; bool code = false;
+        bool rich = a.Ask != null && TooRich(a.Ask);
         var qs = a.Ask is { Tool: "AskUserQuestion" } ask ? Questions(ask) : [];
         if (qs.Length > 0)
         {
@@ -347,16 +349,28 @@ public sealed partial class AgentTeam
         }
         else if (a.Ask != null)
         {
-            head = $"{a.Ask.Tool} · needs your permission";
-            code = a.Ask.Summary.StartsWith("run: ", StringComparison.Ordinal);
-            body = code ? a.Ask.Summary[5..] : "Wants to " + a.Ask.Summary;
+            bool plan = a.Ask.Tool == "ExitPlanMode";
+            head = plan ? "Its plan · needs your OK" : $"{a.Ask.Tool} · needs your permission";
+            code = a.Ask.Full != null || a.Ask.Summary.StartsWith("run: ", StringComparison.Ordinal);
+            body = a.Ask.Full ?? (code ? a.Ask.Summary[5..] : "Wants to " + a.Ask.Summary);
         }
         else
         {
             head = "Answer it where it runs";
             body = a.WaitingFor is { Length: > 0 } wf && wf != "dialog open" ? char.ToUpperInvariant(wf[0]) + wf[1..] : "It is waiting for your answer";
         }
-        float bodyH = code ? 30 : MathF.Min(c.WrappedHeight(body, 15.5f, iw, FontWeight.Bold), 42);
+        // a request is shown whole: the island grows a little, and what still doesn't fit scrolls
+        const float CodeSize = 12.5f, Pad = 6;
+        const int MaxText = 12000;
+        bool tooLong = body.Length > MaxText;
+        if (tooLong) body = body[..MaxText] + "…";
+        float fullH = code ? c.WrappedHeight(body, CodeSize, iw - 20, FontWeight.SemiBold) : 0;
+        float bodyH = code ? Math.Clamp(fullH + Pad * 2, 30, 42 + SheetGrow) : MathF.Min(c.WrappedHeight(body, 15.5f, iw, FontWeight.Bold), 42);
+        _askGrow = MathF.Max(0, bodyH - 42);
+        _scrollMax = code ? MathF.Max(0, fullH + Pad * 2 - bodyH) : 0;
+        string id = a.Ask?.RequestId ?? "";
+        if (!tooLong && id.Length > 0 && (_scrollMax < 1 || Scroll.Value > _scrollMax - 4)) _askRead = id;
+        bool read = !code || _askRead == id;
         float bh = 13 + 16 + 4 + bodyH + 11 + 35 + 14;
         Tail(c, cx, top, WithA(agd, k));
         c.Round(x, top, w, bh, 24, WithA(agd, k));
@@ -364,10 +378,11 @@ public sealed partial class AgentTeam
         float by = top + 13 + 16 + 4;
         if (code)
         {
-            string cmd = c.Fit(body, 13.5f, FontWeight.SemiBold, iw - 20);
-            float cw = c.Measure(cmd, 13.5f, FontWeight.SemiBold) + 20;
-            c.Round(ix, by, cw, 28, 9, new Color4(0, 0, 0, 0.34f * k));
-            c.Text(cmd, ix + 10, by + 4.5f, 13.5f, WhiteA(0.96f * k), FontWeight.SemiBold);
+            float cw = MathF.Min(iw, c.WrappedWidth(body, CodeSize, iw - 20, FontWeight.SemiBold) + 22);
+            c.Round(ix, by, cw, bodyH, 9, new Color4(0, 0, 0, 0.34f * k));
+            c.PushClip(ix, by + 1, iw, bodyH - 2);
+            c.Wrapped(body, ix + 10, by + Pad - Math.Clamp(Scroll.Value, 0, _scrollMax), iw - 20, CodeSize, WhiteA(0.96f * k), FontWeight.SemiBold);
+            c.PopClip();
         }
         else
         {
@@ -388,7 +403,9 @@ public sealed partial class AgentTeam
             c.Text(label, bx + bw / 2, yy + 8, 13, white ? new Color4(0.07f, 0.07f, 0.07f, k * e) : WhiteA((look == 1 ? 0.62f : 1) * k * e), FontWeight.SemiBold, 0.5f, bw - 14);
             return hov;
         }
-        if (qs.Length > 0)
+        string there = a.AppSession != null ? "Answer in Claude" : "Open terminal";
+        if (rich && !a.Island) Button("act:window", there, ix, 140, 0, 2);
+        else if (qs.Length > 0)
         {
             var opts = qs[Math.Min(a.AskStep, qs.Length - 1)].Options;
             int n = Math.Min(opts.Length, 4);
@@ -397,15 +414,21 @@ public sealed partial class AgentTeam
             for (int i = 0; i < n; i++) { ws[i] = c.Measure(opts[i], 13, FontWeight.SemiBold) + 32; sum += ws[i]; }
             if (sum > avail) for (int i = 0; i < n; i++) ws[i] = avail / n;
             float ox = ix;
-            for (int i = 0; i < n; i++) { Button($"ans:{i}", opts[i], ox, ws[i], i, 0); ox += ws[i] + gap; }
-            Button("ans:skip", "Skip", ix + iw - skipW, skipW, n, 1);
+            for (int i = 0; i < n; i++) { Button($"ans:{i}:{id}", opts[i], ox, ws[i], i, 0); ox += ws[i] + gap; }
+            Button("ans:skip:" + id, "Skip", ix + iw - skipW, skipW, n, 1);
         }
         else if (a.Ask != null)
         {
-            Button("perm:deny", "Deny", ix, 84, 0, 1);
-            Button("perm:allow", "Allow", ix + 90, 96, 1, 2);
+            Button("perm:deny:" + id, "Deny", ix, 84, 0, 1);
+            if (read) Button("perm:allow:" + id, a.Ask.Tool == "ExitPlanMode" ? "Approve" : "Allow", ix + 90, 96, 1, 2);
+            else
+            {
+                // (what you have not seen the end of can't be allowed yet)
+                if (!a.Island) Button("act:window", there, ix + 90, 140, 1, 1);
+                if (!tooLong) c.Text("Scroll down to allow", ix + iw, oy + 9, 11.5f, WhiteA(0.6f * k), FontWeight.SemiBold, 1);
+            }
         }
-        else if (!a.Island) Button("act:window", "Open terminal", ix, 136, 0, 2);
+        else if (!a.Island) Button("act:window", there, ix, 140, 0, 2);
         c.Transform = keep;
     }
 

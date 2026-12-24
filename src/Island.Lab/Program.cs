@@ -52,6 +52,7 @@ static class Program
         }
         timeBeginPeriod(1);
         Prefs.Load();
+        if (!Showcase.On) Approvals.Load();
         Warm.Start();
         Updater.Start();
         KeepInMemory();
@@ -366,6 +367,9 @@ static class Program
                         case "atab": _model.Team.Act(_model, ["atab", arg]); break;
                         case "rest": _model.FocusField(null); _model.SetMode(Mode.Dormant); break;
                         case "act": _model.Act(arg); break;
+                        case "press": Log($"press {arg}: {_model.PressHit(arg)}"); break;
+                        case "asker": _model.OpenTeam(_model.Team.Live.FirstOrDefault(a => a.Status == AgentStatus.NeedsYou)); break;   // (as a click on the "needs you" notice)
+                        case "wheel": _model.Team.Wheel(float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture)); break;
                         case "say": _model.Team.Message.Insert(arg); _model.Team.Submit(_model, _model.Team.Message); break;   // (a real message: it asks Claude)
                         case "pose": if (_model.Mode != Mode.Agents) _model.OpenTeam(); _model.Team.DemoPose(_model, arg); break;   // (showcase: a pretend agent on stage, in one of its states)
                         case "catch": _model.DragEntered(_demoHeld = DemoPayload("drop", arg)); break;

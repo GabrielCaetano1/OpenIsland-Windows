@@ -51,10 +51,21 @@ Quando um agente termina, o Bloub, o mascote, sai da pílula e avisa ao lado do 
 <img src="docs/media/slim-settings.png" alt="Página de ajustes, com comportamento, abertura e aparência" width="640">
 
 - **Abertura:** manual, junto com o Windows, ou junto com o Claude. Nesse último caso o app inicia escondido com o Windows, aparece quando o Claude abre e some quando ele é encerrado.
+- **Aprovar pela ilha:** mostra na ilha os pedidos de permissão, as perguntas e os planos das suas conversas, para responder ali mesmo (veja abaixo). Vem desligado.
 - **Comportamento:** abrir ao passar o mouse ou só no clique, tempo de espera, recolher sobre janelas, aviso ao terminar, música na pílula e prioridade para a música, que faz a pílula abrir na página Music enquanto o Spotify ou o YouTube toca. O Windows não informa o site, então qualquer áudio do navegador conta.
 - **Aparência:** cor de destaque, tom do fundo e tamanho da pílula.
 
 As escolhas ficam em `%APPDATA%\Island\preferences.json`.
+
+### Aprovar pela ilha
+
+Ao ligar **Approve from the island**, o app acrescenta um gancho (`PermissionRequest`) em `~/.claude/settings.json` e guarda ao lado uma cópia do arquivo como estava. Ao desligar, tira o gancho.
+
+- O pedido aparece na ilha e no Claude ao mesmo tempo. Vale a primeira resposta, e o outro lado some.
+- A ilha nunca responde sozinha. Se ela estiver fechada, o Claude pergunta como sempre.
+- O comando aparece inteiro. Se for longo, o botão de permitir só surge depois de rolar até o fim.
+- Em edições de arquivo, a ilha mostra o caminho; a mudança em si fica no Claude.
+- O gancho só fala com este computador, com uma chave criada na hora.
 
 ## Decisões do projeto
 

@@ -28,19 +28,20 @@ public static partial class Scenes
 
     static void SettingsPanel(Canvas c, IslandModel m, float x, float y, float w, float h)
     {
-        const float gap = 10, row = 46, top = 42;
+        const float gap = 10, row = 46, small = 40, top = 40;
         float cw = (w - gap) / 2, rx = x + cw + gap;
 
         Card(c, m, x, y, cw, h, "Behavior");
         float ly = y + top;
-        Row(c, x, ly, "Open with", null); Choices(c, m, "open", OpenOn, x + cw - 14 - 132, ly + 9, 132); ly += row;
+        Row(c, x, ly - 3, "Open with", null); Choices(c, m, "open", OpenOn, x + cw - 14 - 132, ly + 6, 132); ly += small;
         c.PushLayer(m.SettingsUi.At("delay:on", Prefs.OpenOnHover ? 1 : 0.35f));
-        Row(c, x, ly, "Hover delay", null); Choices(c, m, "delay", Delays, x + cw - 14 - 186, ly + 9, 186, Prefs.OpenOnHover); ly += row;
+        Row(c, x, ly - 3, "Hover delay", null); Choices(c, m, "delay", Delays, x + cw - 14 - 186, ly + 6, 186, Prefs.OpenOnHover); ly += small;
         c.PopLayer();
-        Row(c, x, ly, "Fold over windows", "Becomes a thin line over an open window"); Switch(c, m, "fold", x, ly, cw, row); ly += row;
-        Row(c, x, ly, "Tell me when an agent finishes", "Bloub flies out to your pointer"); Switch(c, m, "done", x, ly, cw, row); ly += row;
-        Row(c, x, ly, "Music in the pill", "Cover and wave while something plays"); Switch(c, m, "music", x, ly, cw, row); ly += row;
-        Row(c, x, ly, "Music first", "Opens on Music while Spotify or YouTube plays"); Switch(c, m, "first", x, ly, cw, row);
+        Row(c, x, ly - 3, "Approve from the island", "Allow or deny here what Claude asks to do"); Switch(c, m, "approve", x, ly, cw, small); ly += small;
+        Row(c, x, ly - 3, "Fold over windows", "Becomes a thin line over an open window"); Switch(c, m, "fold", x, ly, cw, small); ly += small;
+        Row(c, x, ly - 3, "Tell me when an agent finishes", "Bloub flies out to your pointer"); Switch(c, m, "done", x, ly, cw, small); ly += small;
+        Row(c, x, ly - 3, "Music in the pill", "Cover and wave while something plays"); Switch(c, m, "music", x, ly, cw, small); ly += small;
+        Row(c, x, ly - 3, "Music first", "Opens on Music while Spotify or YouTube plays"); Switch(c, m, "first", x, ly, cw, small);
 
         const float openH = 114;
         Card(c, m, rx, y, cw, openH, "Open the island");
@@ -54,7 +55,7 @@ public static partial class Scenes
 
         float ay = y + openH + gap;
         Card(c, m, rx, ay, cw, h - openH - gap, "Appearance");
-        ay += top;
+        ay += 42;
         Row(c, rx, ay, "Highlight", null);
         for (int i = 0; i < Prefs.Accents.Length; i++)
         {

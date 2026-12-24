@@ -44,6 +44,10 @@ public sealed class Agent
     // Island agents only
     public AgentRunner? Runner;
     public PermissionAsk? Ask;
+    /// <summary>The same question while Claude Code waits for it (a conversation of yours, not one of the island's).</summary>
+    public HeldAsk? Held;
+    /// <summary>When a held question was last settled: Claude's own files still say "waiting" for a moment.</summary>
+    public DateTime SettledAt;
     public int AskStep;                   // AskUserQuestion: which question is showing
     public JsonObject AskAnswers = new(); // AskUserQuestion: question text -> chosen label
     public string? Mode;          // permission mode it was launched with (null = your default)
@@ -203,7 +207,7 @@ public sealed partial class AgentTeam
 
     public (float W, float H, float R) Size => View switch
     {
-        TeamView.Focus => (StageW, StageH + (SheetShown ? SheetGrow : 0), 50),   // (a little taller while a sheet is open)
+        TeamView.Focus => (StageW, StageH + (SheetShown ? SheetGrow : Selected?.Status == AgentStatus.NeedsYou ? _askGrow : 0), 50),   // (a little taller while a sheet is open)
         _ => (424, 368, 54),
     };
 
@@ -213,6 +217,7 @@ public sealed partial class AgentTeam
     {
         var snap = _sessions.Snapshot;
         var ids = _ids; ids.Clear();
+        var waiting = Approvals.Waiting();
         int room = MaxShown;
         foreach (var x in Agents) if (x.Island && !x.Gone) room--;
         int taken = 0;
@@ -237,10 +242,12 @@ public sealed partial class AgentTeam
             }
             a.Data = s.Data;
 
+            Hold(a, waiting);
             var next = s.Status switch
             {
+                _ when a.Held != null => AgentStatus.NeedsYou,
                 "busy" => AgentStatus.Working,
-                "waiting" => AgentStatus.NeedsYou,
+                "waiting" => (DateTime.UtcNow - a.SettledAt).TotalSeconds < 3 ? AgentStatus.Working : AgentStatus.NeedsYou,
                 _ => a.Status is AgentStatus.Working or AgentStatus.NeedsYou && !_first ? AgentStatus.Done
                    : a.Status == AgentStatus.Done && (DateTime.UtcNow - a.DoneAt).TotalMinutes < 10 ? AgentStatus.Done
                    : AgentStatus.Idle,
@@ -248,6 +255,8 @@ public sealed partial class AgentTeam
             if (next != a.Status) Transition(m, a, next);
         }
         foreach (var a in Agents) if (!a.Island && !ids.Contains(a.SessionId) && !a.Gone) a.Gone = true;
+        // nobody here to show it (one of the island's own copies, a script, one agent too many): Claude asks it alone
+        foreach (var h in waiting) if (!ids.Contains(h.Session) && (DateTime.UtcNow - h.At).TotalSeconds > 3) h.Release();
 
         for (int i = 0; i < Agents.Count; i++) if (Agents[i].Island && !Agents[i].Gone) Pump(m, Agents[i]);
 
@@ -258,6 +267,35 @@ public sealed partial class AgentTeam
         }
         if (Selected != null && Selected.Gone) { Selected = null; if (View == TeamView.Focus) SetView(TeamView.Grid); }
         _first = false;
+    }
+
+    /// <summary>Gives him the oldest question his conversation is waiting on, and drops one that was settled elsewhere.</summary>
+    static void Hold(Agent a, List<HeldAsk> waiting)
+    {
+        if (a.Held is { Gone: true }) { a.Held = null; a.Ask = null; a.SettledAt = DateTime.UtcNow; }
+        if (a.Held != null || waiting.Count == 0) return;
+        foreach (var h in waiting)
+        {
+            if (h.Session != a.SessionId || h.Gone || h.Reply.Task.IsCompleted) continue;
+            a.Held = h; a.AskStep = 0; a.AskAnswers = new JsonObject();
+            a.Ask = NewAsk(h.Id, h.Tool, h.Input);
+            break;
+        }
+    }
+
+    static PermissionAsk NewAsk(string id, string tool, JsonElement input) => new(id, tool, AskText(tool, input),
+        input.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(input.GetRawText()), AskFull(tool, input));
+
+    /// <summary>Your answer, to whoever asked. False when Claude had already been answered elsewhere.</summary>
+    static bool Answer(Agent a, bool allow, string? why = null, JsonNode? input = null)
+    {
+        if (a.Ask == null) return false;
+        if (a.Held is not { } h) { a.Runner?.Answer(a.Ask, allow, why, input); return true; }
+        // (a plan and a question are answered through their input; anything else runs exactly as Claude asked)
+        if (allow && input == null && a.Ask.Tool == "ExitPlanMode") input = a.Ask.Input?.DeepClone();
+        bool ok = h.Answer(allow, why, input);
+        a.Held = null; a.SettledAt = DateTime.UtcNow;
+        return ok;
     }
 
     Agent NewAgent(AgentKind kind, string id)
@@ -303,8 +341,7 @@ public sealed partial class AgentTeam
                         break;
                     }
                     a.AskStep = 0; a.AskAnswers = new JsonObject();
-                    a.Ask = new PermissionAsk(id, tool, AskText(tool, input),
-                        input.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(input.GetRawText()));
+                    a.Ask = NewAsk(id, tool, input);
                     Transition(m, a, AgentStatus.NeedsYou);
                     break;
                 }
@@ -371,6 +408,30 @@ public sealed partial class AgentTeam
         if (sp > 0 && Verbs.TryGetValue(d[..sp], out var v)) return v + d[sp..];
         return $"use {tool}: {Lower(d)}";
     }
+
+    /// <summary>Everything a request would do, word for word: you should not have to allow what you can't read.</summary>
+    static string? AskFull(string tool, JsonElement input)
+    {
+        if (input.ValueKind != JsonValueKind.Object || tool == "AskUserQuestion") return null;
+        string? S(string p) => input.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        string text = tool switch
+        {
+            "Bash" or "PowerShell" when S("command") is { } cmd => cmd,
+            "ExitPlanMode" when S("plan") is { } plan => plan,
+            "Write" when S("file_path") is { } f => $"{f}\n({(S("content") ?? "").Count(ch => ch == '\n') + 1} lines; the text is in Claude)",
+            "Edit" or "MultiEdit" when S("file_path") is { } f => $"{f}\n(the change is in Claude)",
+            _ => JsonNode.Parse(input.GetRawText())!.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }),
+        };
+        // (characters that don't show, or that turn the text around, must not hide anything)
+        var sb = new System.Text.StringBuilder(text.Length);
+        foreach (char ch in text.Replace("\r\n", "\n").Trim())
+            sb.Append(ch is '\n' ? ch : ch == '\t' ? ' ' : char.GetUnicodeCategory(ch) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format ? '□' : ch);
+        return sb.ToString();
+    }
+
+    /// <summary>A question the island can't put to you as it is: several answers at once, or more than fit.</summary>
+    static bool TooRich(PermissionAsk ask) => ask.Input?["questions"] is JsonArray qs
+        && qs.Any(q => q?["multiSelect"] is JsonValue v && v.TryGetValue(out bool b) && b || q?["options"] is JsonArray { Count: > 4 });
 
     /// <summary>AskUserQuestion input: each question with its option labels.</summary>
     static (string Q, string[] Options)[] Questions(PermissionAsk ask)
@@ -584,12 +645,14 @@ public sealed partial class AgentTeam
             case "copy" when sel != null && int.TryParse(p[1], out int ci) && ci < sel.Data.Feed.Count:
                 if (Shell.SetClipboard(m.Hwnd, sel.Data.Feed[ci].Text)) m.ShowToast("Copied");
                 return true;
-            case "ans" when sel?.Ask != null && (sel.Runner != null || Showcase.On):
+            case "ans" when sel?.Ask != null && (sel.Runner != null || sel.Held != null || Showcase.On):
             {
+                if (p.Length < 3 || p[2] != sel.Ask.RequestId) return true;   // (the question changed under your click)
+                bool inTime = true;
                 var qs = Questions(sel.Ask);
                 if (p[1] == "skip" || qs.Length == 0)
                 {
-                    sel.Runner?.Answer(sel.Ask, false, "The user skipped this question; continue with your best judgement.");
+                    inTime = Answer(sel, false, "The user skipped this question; continue with your best judgement.");
                     sel.Data.AddLog("Skipped the question");
                 }
                 else
@@ -600,17 +663,19 @@ public sealed partial class AgentTeam
                     if (++sel.AskStep < qs.Length) return true; // next question
                     var input = sel.Ask.Input?.DeepClone() as JsonObject ?? new JsonObject();
                     input["answers"] = sel.AskAnswers.DeepClone();
-                    sel.Runner?.Answer(sel.Ask, true, input: input);
+                    inTime = Answer(sel, true, input: input);
                 }
+                if (!inTime) m.ShowToast("Already answered in Claude");
                 sel.Ask = null;
                 Transition(m, sel, AgentStatus.Working);
                 Event(sel, BloubState.Wink, BloubExpressionId.Heureux, 1.2);
                 return true;
             }
-            case "perm" when sel?.Ask != null && (sel.Runner != null || Showcase.On):
+            case "perm" when sel?.Ask != null && (sel.Runner != null || sel.Held != null || Showcase.On):
             {
+                if (p.Length < 3 || p[2] != sel.Ask.RequestId) return true;   // (another request took its place under your click)
                 bool allow = p[1] == "allow";
-                sel.Runner?.Answer(sel.Ask, allow);
+                if (!Answer(sel, allow)) m.ShowToast("Already answered in Claude");
                 if (!allow && sel.Ask.Input?["file_path"]?.GetValue<string>() is { } denied) sel.Data.Unchange(denied);
                 sel.Data.AddLog((allow ? "Allowed: " : "Denied: ") + sel.Ask.Summary);
                 sel.Ask = null;
