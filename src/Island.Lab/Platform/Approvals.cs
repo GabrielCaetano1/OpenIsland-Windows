@@ -223,7 +223,9 @@ public static class Approvals
                 if (Interlocked.Increment(ref _connections) > MaxConnections) { Interlocked.Decrement(ref _connections); c.Dispose(); continue; }
                 _ = Task.Run(async () => { try { await Serve(c)(); } finally { Interlocked.Decrement(ref _connections); } });
             }
-            catch (SocketException) when (_listener == l) { await Task.Delay(200); }   // (a caller that gave up at the door)
+            // (a caller that gave up at the door: the next one is let in at once, or many of them would keep Claude waiting)
+            catch (SocketException ex) when (_listener == l && ex.SocketErrorCode is SocketError.ConnectionReset or SocketError.ConnectionAborted) { }
+            catch (SocketException) when (_listener == l) { await Task.Delay(200); }
             catch (Exception ex) when (ex is ObjectDisposedException or SocketException or InvalidOperationException) { return; }
     }
 
