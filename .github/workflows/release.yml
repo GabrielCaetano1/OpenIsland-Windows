@@ -45,11 +45,11 @@ jobs:
 
       - name: Pack the installer
         run: >
-          vpk pack --packId AgentIsland --packTitle "AgentIsland" --packAuthors "GabrielCaetano1"
+          vpk pack --packId OpenIsland --packTitle "OpenIsland" --packAuthors "GabrielCaetano1"
           --packVersion ${{ steps.v.outputs.version }} --packDir publish --mainExe IslandLab.exe
           --icon src/Island.Lab/Assets/bloub.ico
 
       - name: Publish the release
         run: >
           vpk upload github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }}
-          --publish --releaseName "Island ${{ github.ref_name }}" --tag ${{ github.ref_name }}
+          --publish --releaseName "OpenIsland ${{ github.ref_name }}" --tag ${{ github.ref_name }}

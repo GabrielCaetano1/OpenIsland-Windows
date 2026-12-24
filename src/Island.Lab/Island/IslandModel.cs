@@ -172,7 +172,7 @@ public sealed class IslandModel
         // Limits.Refresh(TimeSpan.FromMinutes(Mode == Mode.Full ? 2 : 10), Mode == Mode.Full ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(2));
         StepCheck();
         if (Mode == Mode.Dormant && !Hidden && !Welcoming && Updater.TakeNotice() is { } version)
-            ShowInfo($"Island {version} is ready", "It installs by itself the next time the island closes");
+            ShowInfo($"OpenIsland {version} is ready", "It installs by itself the next time the island closes");
         static int Level(float? u) => u >= 0.95f ? 2 : u >= 0.8f ? 1 : 0;
         int f = Level(Limits.FiveHour), w = Level(Limits.Week), fb = Level(Limits.Fable);
         if (f < _fiveWarned) _fiveWarned = f;

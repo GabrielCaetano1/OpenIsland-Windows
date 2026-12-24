@@ -1,6 +1,6 @@
 # Security
 
-Island runs on your PC only. It has no server, no account and no telemetry, so the things worth reporting are mostly about what it does on your machine:
+OpenIsland runs on your PC only. It has no server, no account and no telemetry, so the things worth reporting are mostly about what it does on your machine:
 
 - reading or writing files it shouldn't
 - running a command you didn't ask for
@@ -17,4 +17,4 @@ You'll get an answer within a few days. Fixes ship as a normal release, and inst
 
 ## Supported versions
 
-Only the latest release gets fixes. Island updates itself, so that is the version almost everyone runs.
+Only the latest release gets fixes. OpenIsland updates itself, so that is the version almost everyone runs.

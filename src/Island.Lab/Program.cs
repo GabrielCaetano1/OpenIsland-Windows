@@ -46,7 +46,7 @@ static class Program
             try { first = _single.WaitOne(4000); } catch (AbandonedMutexException) { first = true; }
         if (!first)
         {
-            var other = FindWindowW("IslandLabWindow", "Island");
+            var other = FindWindowW("IslandLabWindow", "OpenIsland");
             if (other != 0) PostMessageW(other, WM_APP_SHOW, 0, 0);
             return;
         }
@@ -71,7 +71,7 @@ static class Program
         };
         RegisterClassExW(ref wc);
 
-        _hwnd = CreateOverlay("Island");
+        _hwnd = CreateOverlay("OpenIsland");
 
         _scale = Shot.Scale ?? GetDpiForWindow(_hwnd) / 96f;
         int pw = (int)MathF.Round(LogicalW * _scale), ph = (int)MathF.Round(LogicalH * _scale);
@@ -520,7 +520,7 @@ static class Program
     /// <summary>Opens a full-screen click-through stage where Bloub leaves the island for a moment.</summary>
     static void StartStage(RECT mon, Func<Gpu, StageScene> make, Action landed)
     {
-        var hwnd = CreateOverlay("Island Stage");
+        var hwnd = CreateOverlay("OpenIsland Stage");
         int w = mon.Right - mon.Left, h = mon.Bottom - mon.Top;
         SetWindowPos(hwnd, HWND_TOPMOST, mon.Left, mon.Top, w, h, SWP_NOACTIVATE);
         // every stage draws on the same device, made at the first one and kept (a driver reset replaces it)

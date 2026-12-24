@@ -8,6 +8,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>Island.Lab</RootNamespace>
     <AssemblyName>IslandLab</AssemblyName>
+    <Product>OpenIsland</Product>
+    <AssemblyTitle>OpenIsland</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\bloub.ico</ApplicationIcon>
     <InvariantGlobalization>true</InvariantGlobalization>

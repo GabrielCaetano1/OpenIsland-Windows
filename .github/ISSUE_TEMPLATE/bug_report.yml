@@ -29,7 +29,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Island version
+      label: OpenIsland version
       placeholder: v0.1.0 or commit hash
   - type: textarea
     id: log

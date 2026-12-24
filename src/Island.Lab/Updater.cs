@@ -12,7 +12,7 @@ namespace Island.Lab;
 /// </summary>
 public static class Updater
 {
-    const string Repo = "https://github.com/GabrielCaetano1/AgentIsland-Windows";
+    const string Repo = "https://github.com/GabrielCaetano1/OpenIsland-Windows";
     static string? _notice;
 
     /// <summary>The installed version ("0.2.0"), or null when this isn't an installed copy.</summary>

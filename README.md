@@ -1,6 +1,6 @@
 <div align="center">
 
-# AgentIsland
+# OpenIsland
 
 Uma pílula preta no topo da tela do Windows que mostra os seus agentes do Claude Code e a música que está tocando.
 
@@ -14,7 +14,7 @@ Uma pílula preta no topo da tela do Windows que mostra os seus agentes do Claud
 
 ## O que é
 
-O AgentIsland fica no topo da tela e reúne o que você consulta o dia todo enquanto trabalha com o Claude Code: quais agentes estão rodando, qual está esperando você, a música que está tocando, seus projetos e os servidores locais. Quando você não precisa dele, ele recolhe e vira uma linha fina.
+O OpenIsland fica no topo da tela e reúne o que você consulta o dia todo enquanto trabalha com o Claude Code: quais agentes estão rodando, qual está esperando você, a música que está tocando, seus projetos e os servidores locais. Quando você não precisa dele, ele recolhe e vira uma linha fina.
 
 ## O que tem
 
@@ -78,8 +78,8 @@ Ao ligar **Approve from the island**, o app acrescenta um gancho (`PermissionReq
 Ainda não há instalador. Compile com o [SDK do .NET 10](https://dotnet.microsoft.com/download):
 
 ```powershell
-git clone https://github.com/GabrielCaetano1/AgentIsland-Windows.git
-cd AgentIsland-Windows
+git clone https://github.com/GabrielCaetano1/OpenIsland-Windows.git
+cd OpenIsland-Windows
 dotnet publish src/Island.Lab -c Release -o app
 .\app\IslandLab.exe
 ```
@@ -124,4 +124,4 @@ Este projeto não é afiliado à Apple, à Anthropic nem ao Spotify.
 
 ## Licença
 
-[MIT](LICENSE). O AgentIsland foi construído a partir do código do [Island](https://github.com/UsoguiH/dynamic-island-windows), © 2026 UsoguiH, publicado sob a mesma licença. Os avisos dos componentes de terceiros estão em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). O OpenIsland foi construído a partir do código do [Island](https://github.com/UsoguiH/dynamic-island-windows), © 2026 UsoguiH, publicado sob a mesma licença. Os avisos dos componentes de terceiros estão em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,6 +1,6 @@
-# Contributing to Island
+# Contributing to OpenIsland
 
-Thanks for helping! Island is a native Windows app (C# / .NET 10 + Direct3D 11 + DirectComposition). There's no UI framework: we draw every pixel and animate it with springs.
+Thanks for helping! OpenIsland is a native Windows app (C# / .NET 10 + Direct3D 11 + DirectComposition). There's no UI framework: we draw every pixel and animate it with springs.
 
 ## Getting started
 
@@ -54,4 +54,4 @@ Clicks are ids like `"yourid:action:3"`, which `IslandModel.ActTabs` routes. Try
 
 ## Reporting bugs
 
-Use the [bug report template](https://github.com/GabrielCaetano1/AgentIsland-Windows/issues/new?template=bug_report.yml). Include your Windows version, display scale/refresh rate and the log at `%TEMP%\islandlab.log`.
+Use the [bug report template](https://github.com/GabrielCaetano1/OpenIsland-Windows/issues/new?template=bug_report.yml). Include your Windows version, display scale/refresh rate and the log at `%TEMP%\islandlab.log`.
