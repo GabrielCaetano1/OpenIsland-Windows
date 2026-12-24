@@ -155,6 +155,55 @@ public static class Shell
         catch (Exception ex) { Diag.Log($"start {exe}: {ex.Message}"); }
     }
 
+    /// <summary>
+    /// The folders you used Claude Code in lately, newest first: one per folder of transcripts in ~/.claude/projects,
+    /// which the terminal and the desktop app both write (history.jsonl only knows the terminal). A worktree counts
+    /// as its repository, and the apps' own scratch folders are left out.
+    /// </summary>
+    public static List<string> RecentProjects(int max = 8)
+    {
+        var list = new List<string>();
+        try
+        {
+            var root = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects"));
+            if (!root.Exists) return list;
+            string appData = Path.GetDirectoryName(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)) ?? "?";
+            var newest = root.EnumerateDirectories()
+                .Select(d => d.EnumerateFiles("*.jsonl").MaxBy(f => f.LastWriteTimeUtc)).OfType<FileInfo>()
+                .OrderByDescending(f => f.LastWriteTimeUtc);
+            foreach (var file in newest)
+            {
+                if (list.Count >= max) break;
+                if (FirstCwd(file.FullName) is not { } p) continue;
+                int tree = p.IndexOf(@"\.claude\worktrees\", StringComparison.OrdinalIgnoreCase);
+                if (tree > 0) p = p[..tree];
+                if (p.StartsWith(appData, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(p) || list.Contains(p, StringComparer.OrdinalIgnoreCase)) continue;
+                list.Add(p);
+            }
+        }
+        catch (Exception ex) { Diag.Log("recent projects: " + ex.Message); }
+        return list;
+    }
+
+    /// <summary>The working folder a transcript names first (in its first 128 KB).</summary>
+    static string? FirstCwd(string transcript)
+    {
+        try
+        {
+            using var fs = new FileStream(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var buf = new byte[128 * 1024];
+            string text = System.Text.Encoding.UTF8.GetString(buf, 0, fs.ReadAtLeast(buf, buf.Length, throwOnEndOfStream: false));
+            var m = System.Text.RegularExpressions.Regex.Match(text, "\"cwd\":(\"(?:[^\"\\\\]|\\\\.)*\")");
+            return m.Success ? System.Text.Json.JsonDocument.Parse(m.Groups[1].Value).RootElement.GetString() : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Spotify is installed (it registered its own links).</summary>
+    public static bool HasSpotify => _spotify ??= Microsoft.Win32.Registry.ClassesRoot.OpenSubKey("spotify") is { } k && Close(k);
+    static bool? _spotify;
+    static bool Close(IDisposable k) { k.Dispose(); return true; }
+
     // ---------------------------------------------------------------- things to do with a file
 
     /// <summary>Puts the files themselves on the clipboard: Ctrl+V in a folder, a chat or an e-mail pastes them.</summary>

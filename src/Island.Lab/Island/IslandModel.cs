@@ -111,6 +111,10 @@ public sealed class IslandModel
     // ---- Workspace (Full) state
     /// <summary>The dashboard's pages (your usage, the Pocket).</summary>
     public readonly TabBar Tabs = new();
+    /// <summary>What is playing on this PC.</summary>
+    public readonly Music Music = new();
+    /// <summary>The dev servers on localhost.</summary>
+    public readonly Servers Servers = new();
     public readonly Spring TabFade = new(1, SpringSpec.Content, 0.002f);
     public readonly Spring TabPillX = new(0, SpringSpec.Bounce, 0.05f);
     public readonly Spring TabPillW = new(0, SpringSpec.Bounce, 0.05f);
@@ -215,7 +219,7 @@ public sealed class IslandModel
 
     public (float W, float H, float R) Geometry(Mode m) => m switch
     {
-        Mode.Dormant => (232 + (Pocket.Count > 0 ? Scenes.PocketBadgeW : 0), 36, 18),   // (a little wider when he holds something: the count sits beside him)
+        Mode.Dormant => (232 + (Pocket.Count > 0 ? Scenes.PocketBadgeW : 0) + (Music.InPill ? Scenes.MusicPillW : 0), 36, 18),   // (a little wider when he holds something: the count sits beside him)
         Mode.Agents => Team.Size,
         // (catching a file and showing what he caught are the same size, so he stays put while he swallows it)
         Mode.Alert when Alert == AlertKind.Drop => (460, 238, 54),
@@ -276,7 +280,7 @@ public sealed class IslandModel
         SetMode(Mode.Agents);
     }
 
-    /// <summary>Opens the dashboard on one of its pages ("usage", "pocket").</summary>
+    /// <summary>Opens the dashboard on one of its pages (see <see cref="TabBar.All"/>).</summary>
     public void OpenPage(string id)
     {
         Tabs.Select(this, id);
@@ -563,7 +567,7 @@ public sealed class IslandModel
 
         HoverGrow.To(Hovered && Mode == Mode.Dormant ? 1 : 0);
         // Hover opens the island (short intent delay so passing over Chrome's tabs doesn't trigger it).
-        // The whole pill opens your agents; only the count of what he holds (beside him) opens the Pocket.
+        // The whole pill opens your agents; only the count of what he holds (beside him) opens the Pocket, and the cover the music.
         if (Mode == Mode.Dormant && _hoverTime > HoverIntent + (Retracted || Peeking ? 0.1f : 0f)) OpenFromPill(cursor);
         else if (Mode == Mode.Alert && Alert is AlertKind.Welcome or AlertKind.Info && _hoverTime > HoverIntent) OpenTeam();
         else if (Mode == Mode.Alert && Alert == AlertKind.Agent && _hoverTime > HoverIntent) OpenTeam(AlertAgent);
@@ -641,7 +645,7 @@ public sealed class IslandModel
         var (ax, ay, s) = Peeking ? (left + 18, Top + h / 2, 0.82f) : Mode switch
         {
             Mode.Dormant => (left + 21, Top + h / 2, 1f + 0.08f * HoverGrow.Value),
-            Mode.Agents => (left + 26, Top + 24, 0.95f),
+            Mode.Agents => (left + AgentTeam.HeadX, Top + AgentTeam.HeadY, 0.95f),
             // holding a file over him, and just after: he is big, in the middle of the card
             Mode.Alert when Alert is AlertKind.Drop or AlertKind.File => (CX, Top + Scenes.DropFaceY, Scenes.DropFaceR / 11f),
             Mode.Alert => (left + 42, Top + h / 2, 1.5f),
@@ -672,6 +676,9 @@ public sealed class IslandModel
         DeliverDone();
         Bloub.Update(Clock, this, new Vector2(Face.X, Face.Y));
         Pocket.Update(this, dt);
+        Music.Update(this, dt);
+        Tabs.Update(this);
+        Servers.Update(this, dt);
         StepDrop();
         StepFilm(dt);
         Prof.Stop("upd bloub+limits", p);
@@ -682,9 +689,16 @@ public sealed class IslandModel
     Spring[]? _springs;
 
     /// <summary>The cursor is on the count beside Bloub in the pill.</summary>
-    bool OnPocketBadge(Vector2 p) => Pocket.Count > 0 && !Retracted && !Peeking && p.X - (CX - Live.W / 2) is > 33 and < 72;
+    bool OnPocketBadge(Vector2 p) => Pocket.Count > 0 && !Retracted && !Peeking && p.X - (CX - Live.W / 2) is > 33 and var x && x < (Music.InPill ? 64 : 72);
 
-    void OpenFromPill(Vector2 p) { if (OnPocketBadge(p)) OpenPage("pocket"); else OpenTeam(); }
+    /// <summary>The cursor is on the cover or its wave in the pill.</summary>
+    bool OnMusicBadge(Vector2 p)
+    {
+        float x = p.X - (CX - Live.W / 2) - 35 - (Pocket.Count > 0 ? Scenes.PocketBadgeW : 0);
+        return Music.InPill && !Retracted && !Peeking && x is > 0 and < Scenes.MusicPillW;
+    }
+
+    void OpenFromPill(Vector2 p) { if (OnPocketBadge(p)) OpenPage("pocket"); else if (OnMusicBadge(p)) OpenPage("music"); else OpenTeam(); }
 
     public void PressDown()
     {
@@ -736,6 +750,24 @@ public sealed class IslandModel
             case "tabs":
                 Bloub.React(Mascot.BloubState.Wink, Clock, 1.0, Mascot.BloubExpressionId.Heureux);
                 OpenTeam();
+                break;
+            case "music" when parts[1] == "open":
+                TabBar.Open("spotify:");
+                ShowToast("Opening Spotify");
+                break;
+            case "music":
+                Music.Press(this, parts[1]);
+                break;
+            case "proj" when int.TryParse(parts[2], out int pi) && pi < Tabs.Projects.Count:
+                if (Showcase.On) ShowToast("Showcase mode: nothing opens");
+                else if (parts[1] == "editor") { Shell.OpenInEditor(Tabs.Projects[pi]); ShowToast($"Opening in {Shell.EditorName}"); }
+                else { Shell.OpenFolder(Tabs.Projects[pi]); ShowToast("Opened the folder"); }
+                break;
+            case "srv" when int.TryParse(parts[2], out int port) && Servers.List.FirstOrDefault(s => s.Port == port) is { } server:
+                if (parts[1] == "stop") Servers.StopServer(this, server);
+                else if (!server.Web) break;
+                else if (Showcase.On) ShowToast("Showcase mode: nothing opens");
+                else { TabBar.Open($"http://localhost:{port}"); ShowToast($"Opening localhost:{port}"); }
                 break;
             case "limits":
                 Limits.Refresh(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));

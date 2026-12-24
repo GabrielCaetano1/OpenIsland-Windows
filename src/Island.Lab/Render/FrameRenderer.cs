@@ -20,6 +20,7 @@ public sealed class FrameRenderer : IDisposable
     {
         _gpu = gpu;
         _canvas = new Canvas(gpu);
+        Scenes.Bloubs = _bloub;
         _blur = new GaussianBlur(gpu.D2D) { BorderMode = BorderMode.Soft, Optimization = GaussianBlurOptimization.Balanced };
         _glow = new Shadow(gpu.D2D) { BlurStandardDeviation = 13f };
         _blurOut = _blur.Output; _glowOut = _glow.Output;

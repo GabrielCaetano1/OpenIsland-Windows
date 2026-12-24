@@ -45,7 +45,7 @@ public static class Images
 
     static bool Usable(string url) => url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith(Local, StringComparison.Ordinal)
         || url.StartsWith(Big, StringComparison.Ordinal) || url.StartsWith(Thumb, StringComparison.Ordinal)
-        || url.StartsWith(Icon, StringComparison.Ordinal) || url.StartsWith(Kind, StringComparison.Ordinal);
+        || url.StartsWith(Art, StringComparison.Ordinal) || url.StartsWith(Icon, StringComparison.Ordinal) || url.StartsWith(Kind, StringComparison.Ordinal);
 
     /// <summary>"file:C:\pictures\cat.png": a picture on this PC, decoded small (a thumbnail), never copied anywhere.</summary>
     public const string Local = "file:";
@@ -57,6 +57,25 @@ public static class Images
     public const string Icon = "icon:";
     /// <summary>"kind:x.pdf", "kind:folder": the icon Windows gives that kind of file (no file needed).</summary>
     public const string Kind = "kind:";
+
+    /// <summary>"art:…": the cover of what is playing, put here by <see cref="PutArt"/>.</summary>
+    public const string Art = "art:";
+
+    static readonly Queue<string> _covers = new();
+
+    /// <summary>Keeps a cover under its key. Only the last two stay: a day of music must not pile up in memory.</summary>
+    public static Pic? PutArt(string key, byte[] bytes)
+    {
+        if (_all.TryGetValue(key, out var known) && known.Pic is { } same) return same;
+        if (Decode(bytes, 480) is not { } pic) return null;
+        _all[key] = new Entry { Pic = pic };
+        lock (_covers)
+        {
+            _covers.Enqueue(key);
+            while (_covers.Count > 2) _all.TryRemove(_covers.Dequeue(), out _);
+        }
+        return pic;
+    }
 
     /// <summary>A picture file's size in pixels, read from its header (null when it isn't a picture Windows can read).</summary>
     public static (int W, int H)? SizeOf(string path)
@@ -92,6 +111,7 @@ public static class Images
             e.Pic = url.StartsWith(Local, StringComparison.Ordinal) ? Decode(await File.ReadAllBytesAsync(url[Local.Length..]), 168)
                   : url.StartsWith(Big, StringComparison.Ordinal) ? Decode(await File.ReadAllBytesAsync(url[Big.Length..]))
                   : url.StartsWith(Thumb, StringComparison.Ordinal) ? await Platform.Thumbs.Get(url[Thumb.Length..], 400)
+                  : url.StartsWith(Art, StringComparison.Ordinal) ? null   // (a cover already let go)
                   : url.StartsWith(Icon, StringComparison.Ordinal) ? await Platform.Thumbs.Get(url[Icon.Length..], 256, 1)
                   : url.StartsWith(Kind, StringComparison.Ordinal) ? await Platform.Thumbs.Get(url[Kind.Length..], 256, 2)
                   : Decode(await Bytes(url));

@@ -127,12 +127,12 @@ public sealed partial class AgentTeam
 
         // ---- the island's own corner: Bloub the manager, the agent's name and state, its numbers, the way back
         float p0 = Pop(0);
-        float statsW = Stats(c, a, x0 + w - 58, y0 + 15, p0);
+        float statsW = Stats(c, a, x0 + w - HeadX - 26, y0 + HeadY - 9, p0);
         string st = a.StatusText;
-        float stW = c.Measure(st, 12.5f, FontWeight.SemiBold), nameMax = MathF.Max(60, w - 48 - 58 - statsW - 16 - stW - 8);
-        c.Text(a.Name, x0 + 48, y0 + 11, 14.5f, WhiteA(0.95f * vf), FontWeight.Bold, 0, nameMax);
+        float stW = c.Measure(st, 12.5f, FontWeight.SemiBold), nameMax = MathF.Max(60, w - HeadX * 2 - 48 - statsW - 16 - stW - 8);
+        c.Text(a.Name, x0 + HeadX + 22, y0 + HeadY - 13, 14.5f, WhiteA(0.95f * vf), FontWeight.Bold, 0, nameMax);
         float nw = MathF.Min(c.Measure(a.Name, 14.5f, FontWeight.Bold), nameMax);
-        c.Text(st, x0 + 48 + nw + 8, y0 + 13.5f, 12.5f, WithA(Rgba(StageStatusColor(a)), vf), FontWeight.SemiBold);
+        c.Text(st, x0 + HeadX + 22 + nw + 8, y0 + HeadY - 10.5f, 12.5f, WithA(Rgba(StageStatusColor(a)), vf), FontWeight.SemiBold);
 
         // ---- him (drawn by DrawBalls on top of all this); a click pokes him
         m.Hit("ag:poke", cx - StageBallR - 4, y0 + StageBallY - StageBallR - 4, StageBallR * 2 + 8, StageBallR * 2 + 8);

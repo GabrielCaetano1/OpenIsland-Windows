@@ -194,10 +194,13 @@ public sealed partial class AgentTeam
     }
 
     /// <summary>Widget size for the current view (the island springs between them).</summary>
+    /// <summary>Bloub's place in the panel's corner: clear of the round edge. The title and the buttons follow it.</summary>
+    public const float HeadX = 42, HeadY = 36;
+
     public (float W, float H, float R) Size => View switch
     {
         TeamView.Focus => (StageW, StageH + (SheetShown ? SheetGrow : 0), 50),   // (a little taller while a sheet is open)
-        _ => (400, 352, 54),
+        _ => (424, 368, 54),
     };
 
     // ================================================================ real sessions + island agents
@@ -536,8 +539,7 @@ public sealed partial class AgentTeam
                 switch (p[1])
                 {
                     case "back": SetView(TeamView.Grid); m.FocusField(null); break;
-                    case "usage": Giving.Clear(); m.OpenPage("usage"); break;
-                    case "pocket": Giving.Clear(); m.OpenPage("pocket"); break;
+                    case "agents" or "usage" or "pocket": Giving.Clear(); m.OpenPage(p[1]); break;
                 }
                 return true;
             case "input":
@@ -725,7 +727,7 @@ public sealed partial class AgentTeam
                 switch (View)
                 {
                     case TeamView.Grid:
-                        pos = new Vector2(cx, top + 187) + offs[i]; r = gridR; halo = 1;
+                        pos = new Vector2(cx, top + 201) + offs[i]; r = gridR; halo = 1;
                         break;
                     case TeamView.Focus when a == Selected:
                         pos = fc; r = fr;
@@ -960,6 +962,7 @@ public sealed partial class AgentTeam
 
     // ================================================================ drawing: widget content
 
+    const char IcList = '\uE8FD';
     const char IcChat = '', IcPlan = '', IcChanges = '', IcCopy = '', IcFolder = '', IcCode = '',
         IcWindow = '', IcStop = '', IcTerminal = '', IcClose = '', IcSend = '',
         IcUsage = '\uE9D2', IcPocket = '\uE7B8', IcBack = '', IcRestart = '', IcCheck = '', IcRead = '', IcSearch = '', IcPeople = '', IcDot = '';
@@ -978,9 +981,9 @@ public sealed partial class AgentTeam
             TeamView.Focus when sel != null => sel.Name,
             _ => "Claude Code",
         };
-        float maxTitle = w - 48 - 150;
+        float maxTitle = w - HeadX - 22 - 170;
         bool plain = View == TeamView.Grid;   // (the stage writes its own top line)
-        if (plain) c.Text(title, x0 + 48, y0 + 11, 14, WhiteA(0.92f * vf), FontWeight.SemiBold, 0, maxTitle);
+        if (plain) c.Text(title, x0 + HeadX + 22, y0 + HeadY - 13, 14, WhiteA(0.92f * vf), FontWeight.SemiBold, 0, maxTitle);
         string sub = giving ? Giving.Count == 1 ? Path.GetFileName(Giving[0].TrimEnd('\\', '/')) : $"{Giving.Count} files" : View switch
         {
             TeamView.Focus when sel != null => sel.StatusText,
@@ -988,14 +991,15 @@ public sealed partial class AgentTeam
         };
         var subCol = giving ? Rgba(0xD97757) : View == TeamView.Focus && sel != null ? Rgba(sel.StatusColor) : AnyNeeds ? Rgba(0xFF9F0A) : WhiteA(0.45f);
         float tw0 = MathF.Min(c.Measure(title, 14, FontWeight.SemiBold), maxTitle);
-        if (plain) c.Text(sub, x0 + 48 + tw0 + 8, y0 + 13, 12, WithA(subCol, subCol.A * vf), FontWeight.Regular, 0, w - 48 - tw0 - 130);
+        if (plain) c.Text(sub, x0 + HeadX + 22 + tw0 + 8, y0 + HeadY - 11, 12, WithA(subCol, subCol.A * vf), FontWeight.Regular, 0, w - HeadX - 22 - tw0 - 8 - (m.Pocket.Count > 0 ? 142 : 106));
 
-        float bx = x0 + w - 30;
-        if (View == TeamView.Focus) IconButton(c, m, "team:back", bx, y0 + 22, IcBack);
+        float bx = x0 + w - HeadX - 2, by = y0 + HeadY;
+        if (View == TeamView.Focus) IconButton(c, m, "team:back", bx, by, IcBack);
         else
         {
-            IconButton(c, m, "team:usage", bx, y0 + 22, IcUsage);
-            if (m.Pocket.Count > 0) IconButton(c, m, "team:pocket", bx - 36, y0 + 22, IcPocket);
+            IconButton(c, m, "team:usage", bx, by, IcUsage);
+            IconButton(c, m, "team:agents", bx - 36, by, IcList);
+            if (m.Pocket.Count > 0) IconButton(c, m, "team:pocket", bx - 72, by, IcPocket);
         }
 
         switch (View)
@@ -1235,6 +1239,7 @@ public sealed partial class AgentTeam
         var col = AnyNeeds ? Rgba(0xFF9F0A) : WhiteA(0.55f);
         // (what he holds for you: a small sheet and a count, between him and the words)
         float over = Scenes.PocketBadge(c, m, x0, y0, h);
+        over += Scenes.MusicBadge(c, m, x0, y0, h, over);
         c.Text(Summary, x0 + 40 + over, y0 + h / 2 - 8.5f, 11.5f, col, FontWeight.SemiBold, 0, Count == 0 ? 160 : 80);
     }
 

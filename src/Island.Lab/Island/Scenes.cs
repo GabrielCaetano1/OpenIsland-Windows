@@ -131,7 +131,11 @@ public static partial class Scenes
         float pw = w - 32, ph = h - 62 - 16, px = x0 + 16;
         switch (m.Tabs.Selected)
         {
+            case "agents": Agents(c, m, px, py, pw, ph); break;
+            case "music": MusicPage(c, m, px, py, pw, ph); break;
             case "usage": Usage(c, m, px, py, pw, ph); break;
+            case "projects": ProjectsPanel(c, m, px, py, pw, ph); break;
+            case "servers": ServersPanel(c, m, px, py, pw, ph); break;
             case "pocket": PocketPanel(c, m, px, py, pw, ph); break;
         }
         c.PopLayer();

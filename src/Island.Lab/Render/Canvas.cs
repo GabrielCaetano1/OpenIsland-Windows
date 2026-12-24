@@ -452,6 +452,9 @@ public sealed class Canvas : IDisposable
         if (!Prim(x, y, w, h, Probing ? H(18).S(url).P(x).P(y).P(w).P(h).P(r).A(opacity).V : 0)) return true;
         if (!_pics.TryGetValue(url, out var e))
         {
+            // (one cover at a time is on screen: the last track's leaves the graphics card with it)
+            if (url.StartsWith(Images.Art, StringComparison.Ordinal))
+                foreach (var old in _pics.Keys.Where(k => k.StartsWith(Images.Art, StringComparison.Ordinal)).ToList()) { _pics[old].Brush.Dispose(); _pics[old].Bmp.Dispose(); _pics.Remove(old); }
             if (_pics.Count > 160) { foreach (var v in _pics.Values) { v.Brush.Dispose(); v.Bmp.Dispose(); } _pics.Clear(); }
             ID2D1Bitmap1 bmp;
             fixed (byte* p = pic.Px)

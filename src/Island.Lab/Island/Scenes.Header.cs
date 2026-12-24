@@ -4,7 +4,7 @@ using static Island.Lab.Render.Canvas;
 
 namespace Island.Lab.Island;
 
-/// <summary>The dashboard's header: Bloub, its two pages, and your team (the way back to the agents).</summary>
+/// <summary>The dashboard's header: Bloub, its pages, and your team (the way back to the agents).</summary>
 public static partial class Scenes
 {
     const float TabsLeft = 78, TabY = 18, TabH = 28, TabGap = 4;

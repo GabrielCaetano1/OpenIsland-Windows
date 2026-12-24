@@ -671,6 +671,7 @@ static class Program
             case WM_MOUSEWHEEL when hwnd == _hwnd:
                 float wheel = (short)((wParam >> 16) & 0xFFFF) / 120f * 40;
                 if (_model.Mode == Mode.Full && _model.Tabs.Selected == "pocket") _model.Pocket.Wheel(wheel);
+                else if (_model.Mode == Mode.Full && _model.Tabs.Selected == "servers") _model.Servers.Wheel(wheel);
                 else if (_model.Mode == Mode.Agents) _model.Team.Wheel(wheel);
                 return 0;
             case WM_DESTROY:

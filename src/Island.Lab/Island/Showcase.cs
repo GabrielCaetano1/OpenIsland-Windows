@@ -132,6 +132,9 @@ public static class Showcase
         return b;
     }
 
+    public static List<string> RecentProjects() =>
+        Scripts.Select(s => @"C:\dev\" + s.Name).Append(@"C:\dev\dotfiles").ToList();
+
     /// <summary>A believable day of Claude Code use.</summary>
     public static UsageStats Usage()
     {
