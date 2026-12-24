@@ -1,10 +1,10 @@
 <div align="center">
 
-# Island, versão enxuta
+# AgentIsland
 
 Uma pílula preta no topo da tela do Windows que mostra os seus agentes do Claude Code e a música que está tocando.
 
-<sub>Fork de <a href="https://github.com/UsoguiH/dynamic-island-windows">UsoguiH/dynamic-island-windows</a> · Windows 10 e 11 · C# e Direct3D · licença MIT</sub>
+<sub>Baseado em <a href="https://github.com/UsoguiH/dynamic-island-windows">UsoguiH/dynamic-island-windows</a> · Windows 10 e 11 · C# e Direct3D · licença MIT</sub>
 
 <img src="docs/media/slim-team.png" alt="O painel dos agentes: quatro bonecos coloridos, um para cada sessão do Claude Code, com o nome do projeto embaixo" width="640">
 
@@ -14,7 +14,7 @@ Uma pílula preta no topo da tela do Windows que mostra os seus agentes do Claud
 
 ## O que é
 
-O projeto original faz muita coisa: 17 abas, abas criadas por descrição, formulário para lançar agentes, atalhos globais. Este fork fica só com o que é usado no dia a dia, corrige alguns incômodos e liga a música no que está tocando de verdade.
+O AgentIsland parte do código do [Island, de UsoguiH](https://github.com/UsoguiH/dynamic-island-windows), que faz muita coisa: 17 abas, abas criadas por descrição, formulário para lançar agentes, atalhos globais. Esta versão fica só com o que é usado no dia a dia, corrige alguns incômodos e liga a música no que está tocando de verdade.
 
 ## O que tem
 
@@ -55,11 +55,11 @@ Quando um agente termina, o Bloub, o mascote, sai da pílula e avisa ao lado do 
 
 ## Instalar
 
-Este fork não tem instalador. Compile com o [SDK do .NET 10](https://dotnet.microsoft.com/download):
+Ainda não há instalador. Compile com o [SDK do .NET 10](https://dotnet.microsoft.com/download):
 
 ```powershell
-git clone -b slim <endereço deste fork>
-cd dynamic-island-windows
+git clone https://github.com/GabrielCaetano1/AgentIsland-Windows.git
+cd AgentIsland-Windows
 dotnet publish src/Island.Lab -c Release -o app
 .\app\IslandLab.exe
 ```
@@ -97,7 +97,7 @@ O código fica em `src/Island.Lab`. As pastas `design/` e `docs/` vieram do orig
 
 | Projeto | Papel aqui | Licença |
 |---|---|---|
-| [UsoguiH/dynamic-island-windows](https://github.com/UsoguiH/dynamic-island-windows) | **Base do código.** Este repositório é um fork dele. | MIT |
+| [UsoguiH/dynamic-island-windows](https://github.com/UsoguiH/dynamic-island-windows) | **Base do código.** Este projeto partiu da versão de 24/11/2026 (`9659edf`). | MIT |
 | [jeremy-prt/bloub](https://github.com/jeremy-prt/bloub) | **Mascote.** O motor do Bloub, portado para C# pelo projeto original. | MIT |
 | [Ebullioscopic/Atoll](https://github.com/Ebullioscopic/Atoll) | **Referência de ideias**, no macOS. | GPL-3.0 |
 | [FlorianButz/DynamicWin](https://github.com/FlorianButz/DynamicWin) | **Referência de ideias**, no Windows. | CC BY-SA 4.0 |

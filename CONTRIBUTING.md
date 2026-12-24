@@ -54,4 +54,4 @@ Clicks are ids like `"yourid:action:3"`, which `IslandModel.ActTabs` routes. Try
 
 ## Reporting bugs
 
-Use the [bug report template](https://github.com/UsoguiH/dynamic-island-windows/issues/new?template=bug_report.yml). Include your Windows version, display scale/refresh rate and the log at `%TEMP%\islandlab.log`.
+Use the [bug report template](https://github.com/GabrielCaetano1/AgentIsland-Windows/issues/new?template=bug_report.yml). Include your Windows version, display scale/refresh rate and the log at `%TEMP%\islandlab.log`.

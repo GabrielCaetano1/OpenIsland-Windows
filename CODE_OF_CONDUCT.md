@@ -14,6 +14,6 @@ Island is a small project and we want it to stay a friendly one.
 
 If someone breaks these rules, a maintainer may edit or remove their comments, close their issues or block them from the repository.
 
-To report a problem, contact the maintainer through GitHub ([UsoguiH](https://github.com/UsoguiH)), or use GitHub's own **Report content** button on the comment. Reports are kept private.
+To report a problem, contact the maintainer through GitHub ([GabrielCaetano1](https://github.com/GabrielCaetano1)), or use GitHub's own **Report content** button on the comment. Reports are kept private.
 
 This is a short version of the [Contributor Covenant 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/), which applies in full where this page is silent.
