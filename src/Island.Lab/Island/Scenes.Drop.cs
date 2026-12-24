@@ -32,7 +32,7 @@ public static partial class Scenes
     }
 
     static string DropTitle(IReadOnlyList<PocketItem> items) =>
-        items.Count == 1 ? items[0].Name : items.All(i => i.Kind == PocketKind.Folder) ? $"{items.Count} folders" : $"{items.Count} files";
+        items.Count == 1 ? items[0].Name : items.All(i => i.Kind == PocketKind.Folder) ? $"{items.Count} {T("folders", "pastas")}" : $"{items.Count} {T("files", "arquivos")}";
 
     // ================================================================ something hangs over the island
     //
@@ -85,8 +85,8 @@ public static partial class Scenes
         if (e > 0.01f) DropName(c, items, cx, y0 + 174 + (1 - e) * 10, w - 70, e);
         string hint = items[0].Kind switch
         {
-            PocketKind.Link => "Let go and I'll keep the link",
-            _ => items.Count > 1 ? "Let go and I'll hold them" : "Let go and I'll hold it",
+            PocketKind.Link => T("Let go and I'll keep the link", "Solte que eu guardo o link"),
+            _ => items.Count > 1 ? T("Let go and I'll hold them", "Solte que eu guardo todos") : T("Let go and I'll hold it", "Solte que eu guardo"),
         };
         float e2 = Math.Clamp((t - 0.26f) / 0.4f, 0, 1);
         if (e2 > 0.01f) c.ShimmerText(hint, cx, y0 + 205 + (1 - e2) * 8, 13, e2, (float)((m.Clock * 0.55f) % 1.5f) / 1.5f, FontWeight.Regular, 0.5f);
@@ -111,7 +111,7 @@ public static partial class Scenes
         DropName(c, items, cx, y0 + 174, w - 70, 1);
         bool kept = items.Any(i => !i.Demo);
         string meta = items.Count > 1 ? c.Fit(string.Join(", ", items.Select(i => i.Name)), 12.5f, FontWeight.Regular, w - 80)
-                    : first.Meta + (kept ? " · in your Pocket" : "");
+                    : first.Meta + (kept ? T(" · in your Pocket", " · no seu Bolso") : "");
         c.Text(meta, cx, y0 + 203, 12.5f, WhiteA(0.46f), FontWeight.Regular, 0.5f);
 
         // ---- top right: forget it (he keeps everything unless told otherwise)
@@ -121,7 +121,7 @@ public static partial class Scenes
             bool fh = m.Hit("dz:forget", fx - 15, fy - 15, 30, 30);
             c.Circle(fx, fy, 13, WhiteA((fh ? 0.2f : 0.09f) * a));
             c.Icon('', fx, fy, 8.5f, fh ? Rgba(Red, a) : WhiteA(0.6f * a));
-            if (fh) c.Text("Don't keep it", fx - 20, fy - 8.5f, 11.5f, WhiteA(0.7f * a), FontWeight.SemiBold, 1f);
+            if (fh) c.Text(T("Don't keep it", "Não guardar"), fx - 20, fy - 8.5f, 11.5f, WhiteA(0.7f * a), FontWeight.SemiBold, 1f);
         }
 
         // ---- the things to do with it (or, once you did one, the word that it is done)
@@ -139,9 +139,9 @@ public static partial class Scenes
         }
         // your agents first, then the everyday things, and "More": the same file, big, in the Pocket
         var acts = new List<PocketAction>();
-        if (Pocket.Give(items, m.Team.Count > 0) is { } give) acts.Add(give with { Label = "Give to agent" });
+        if (Pocket.Give(items, m.Team.Count > 0) is { } give) acts.Add(give with { Label = T("Give to agent", "Dar a um agente") });
         foreach (var act in Pocket.Actions(items)) if (acts.Count < (kept ? 3 : 4)) acts.Add(act);
-        if (kept) acts.Add(new PocketAction("more", "More", '\uE712', 0xAEAEB2));
+        if (kept) acts.Add(new PocketAction("more", T("More", "Mais"), '\uE712', 0xAEAEB2));
         const float TW = 100, TH = 56, Gap = 8;
         float x = cx - (acts.Count * TW + (acts.Count - 1) * Gap) / 2;
         for (int i = 0; i < acts.Count; i++)

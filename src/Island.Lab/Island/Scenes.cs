@@ -56,7 +56,7 @@ public static partial class Scenes
                 // ("idle" said again what "is done" already says): what happened, in a line, and the one thing to do
                 // about it, in the session's own colour so you know which one it is. (The whole banner does it too.)
                 bool needs = ag.Status == AgentStatus.NeedsYou;
-                string act = needs ? "Answer" : "Open";
+                string act = needs ? T("Answer", "Responder") : T("Open", "Abrir");
                 float bw = c.Measure(act, 13, FontWeight.SemiBold) + 36, bh = 32;
                 float bx = x0 + w - bw - 18, by = y0 + h / 2 - bh / 2, tw = bx - (x0 + 80) - 14;
                 c.Text(m.InfoTitle, x0 + 80, y0 + 17, 15, White, FontWeight.SemiBold, 0, tw);
@@ -74,7 +74,13 @@ public static partial class Scenes
     // ---- the welcome's words: the title arrives word by word while he settles, then the one thing you can do
     // pops in as a chip (hover him: your Claude sessions)
 
-    static readonly (string Text, FontWeight Weight, float Alpha)[] WelcomeTitle =
+    static (string Text, FontWeight Weight, float Alpha)[] WelcomeTitle => Pt ? TitlePt : TitleEn;
+    static readonly (string Text, FontWeight Weight, float Alpha)[] TitlePt =
+    [
+        ("Oi,", FontWeight.SemiBold, 1f), ("eu", FontWeight.SemiBold, 1f), ("sou", FontWeight.SemiBold, 1f), ("o", FontWeight.SemiBold, 1f), ("Bloub,", FontWeight.Bold, 1f),
+        ("a", FontWeight.Regular, 0.62f), ("sua", FontWeight.Regular, 0.62f), ("ilha", FontWeight.Regular, 0.62f),
+    ],
+    TitleEn =
     [
         ("Hi,", FontWeight.SemiBold, 1f), ("I'm", FontWeight.SemiBold, 1f), ("Bloub", FontWeight.Bold, 1f),
         ("—", FontWeight.Regular, 0.4f), ("your", FontWeight.Regular, 0.62f), ("Island", FontWeight.Regular, 0.62f),
@@ -92,7 +98,7 @@ public static partial class Scenes
             if (e > 0.004f) c.Text(text, x, y0 + 11 + (1 - e) * 9, Size, WhiteA(alpha * e), weight);
             x += c.Measure(text, Size, weight) + space;
         }
-        WelcomeChip(c, m, x0 + 80, y0 + 43, t - 0.56f, "Hover me", "your Claude sessions");
+        WelcomeChip(c, m, x0 + 80, y0 + 43, t - 0.56f, T("Hover me", "Passe o mouse"), T("your Claude sessions", "suas sessões do Claude"));
     }
 
     /// <summary>One hint: the team's three dots (they wave now and then), what to do, and what it opens.</summary>
@@ -213,7 +219,7 @@ public static partial class Scenes
     static string Ago(DateTime t)
     {
         var d = DateTime.Now - t;
-        return d.TotalSeconds < 60 ? "updated now" : d.TotalMinutes < 60 ? $"updated {(int)d.TotalMinutes}m ago" : $"updated {(int)d.TotalHours}h ago";
+        return d.TotalSeconds < 60 ? T("updated now", "agora mesmo") : d.TotalMinutes < 60 ? Pt ? $"há {(int)d.TotalMinutes} min" : $"updated {(int)d.TotalMinutes}m ago" : Pt ? $"há {(int)d.TotalHours} h" : $"updated {(int)d.TotalHours}h ago";
     }
 
     static uint LimitColor(float used) => used >= 0.9f ? Red : used >= 0.75f ? Orange : Blue;
@@ -235,11 +241,11 @@ public static partial class Scenes
         float ty = cy + r + 9;
         c.Text(name, cx, ty, 13, White, FontWeight.SemiBold, 0.5f, w - 4);
         if (used is { } u2 && u2 >= 0.75f)
-            c.Text(u2 >= 0.9f ? "Almost out" : "Getting close", cx, ty + 18, 11, Rgba(LimitColor(u2)), FontWeight.SemiBold, 0.5f, w - 4);
+            c.Text(u2 >= 0.9f ? T("Almost out", "Quase no fim") : T("Getting close", "Chegando perto"), cx, ty + 18, 11, Rgba(LimitColor(u2)), FontWeight.SemiBold, 0.5f, w - 4);
         else if (resets is { } t)
         {
             var left = t - DateTime.Now;
-            string when = weekly && left.TotalHours >= 24 ? $"{t:ddd HH:mm}" : $"{t:HH:mm}";
+            string when = weekly && left.TotalHours >= 24 ? $"{Day(t)} {t:HH:mm}" : $"{t:HH:mm}";
             string inS = left.TotalHours >= 24 ? $"{(int)left.TotalDays}d {left.Hours}h" : left.TotalHours >= 1 ? $"{(int)left.TotalHours}h {left.Minutes:00}m" : $"{Math.Max(0, left.Minutes)}m";
             c.Text($"{when} · {inS}", cx, ty + 18, 11, Tertiary, FontWeight.SemiBold, 0.5f, w - 2);
         }
@@ -247,7 +253,7 @@ public static partial class Scenes
         else c.Text(used != null ? "" : unknown, cx, ty + 18, 11, Tertiary, FontWeight.Regular, 0.5f, w - 4);
     }
 
-    static string Tok(long n) => n >= 1_000_000 ? $"{n / 1e6:0.0}M" : n >= 1000 ? $"{n / 1e3:0}k" : n.ToString();
+    static string Tok(long n) => n >= 1_000_000 ? Dec($"{n / 1e6:0.0}M") : n >= 1000 ? $"{n / 1e3:0}k" : n.ToString();
     static string Dur(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes:00}m" : $"{Math.Max(0, t.Minutes)}m";
     static readonly uint[] ProjectColors = [0x0A84FF, 0xBF5AF2, 0x30D158, 0xFF9F0A, 0xFF375F, 0x64D2FF];
 
@@ -257,31 +263,31 @@ public static partial class Scenes
         float g = Math.Clamp(m.TabFade.Value, 0, 1), grow = 1 - (1 - g) * (1 - g); // bars and ring grow in
         if (!s.Ready)
         {
-            c.Text("Reading your Claude Code history…", x + w / 2, y + h / 2 - 10, 14, Secondary, FontWeight.SemiBold, 0.5f);
+            c.Text(T("Reading your Claude Code history…", "Lendo o histórico do Claude Code…"), x + w / 2, y + h / 2 - 10, 14, Secondary, FontWeight.SemiBold, 0.5f);
             return;
         }
         float pad = 16, h1 = 150, aw = 336, bw = w - aw - pad;
 
         // ---- your real plan limits (5-hour, weekly and Fable), as /usage shows them
         var lim = m.Limits;
-        string upd = lim.Probing && !lim.Known ? "checking…" : lim.Known ? Ago(lim.UpdatedAt) : lim.Error ?? "click to check";
-        Card(c, m, x, y, aw, h1, "Plan limits", upd, "limits");
+        string upd = lim.Probing && !lim.Known ? T("checking…", "consultando…") : lim.Known ? Ago(lim.UpdatedAt) : lim.Error ?? T("click to check", "clique para consultar");
+        Card(c, m, x, y, aw, h1, T("Plan limits", "Limites do plano"), upd, "limits");
         // (nothing is asked by itself: before the first click there is simply no number yet)
-        string unknown = lim.Probing ? "checking…" : lim.Known ? "not reported" : "not checked";
+        string unknown = lim.Probing ? T("checking…", "consultando…") : lim.Known ? T("not reported", "não informado") : T("not checked", "não consultado");
         float lw = (aw - 16) / 3;
-        LimitDial(c, x + 8, y + 42, lw, "5-hour", lim.FiveHour, lim.FiveResets, false, grow, unknown);
-        LimitDial(c, x + 8 + lw, y + 42, lw, "Weekly", lim.Week, lim.WeekResets, true, grow, unknown);
-        LimitDial(c, x + 8 + 2 * lw, y + 42, lw, "Fable", lim.Fable, lim.FableResets, true, grow, lim.FableNeedsCredits ? "needs credits" : unknown);
+        LimitDial(c, x + 8, y + 42, lw, T("5-hour", "5 horas"), lim.FiveHour, lim.FiveResets, false, grow, unknown);
+        LimitDial(c, x + 8 + lw, y + 42, lw, T("Weekly", "Semana"), lim.Week, lim.WeekResets, true, grow, unknown);
+        LimitDial(c, x + 8 + 2 * lw, y + 42, lw, "Fable", lim.Fable, lim.FableResets, true, grow, lim.FableNeedsCredits ? T("needs credits", "exige créditos") : unknown);
 
         // ---- today
         float bx = x + aw + pad;
-        Card(c, m, bx, y, bw, h1, "Today", s.Streak > 1 ? $"{s.Streak}-day streak" : s.TodaySessions == 1 ? "1 session" : $"{s.TodaySessions} sessions");
+        Card(c, m, bx, y, bw, h1, T("Today", "Hoje"), s.Streak > 1 ? Pt ? $"{s.Streak} dias seguidos" : $"{s.Streak}-day streak" : s.TodaySessions == 1 ? T("1 session", "1 sessão") : $"{s.TodaySessions} {T("sessions", "sessões")}");
         (string v, string k)[] tiles =
         [
             (Tok(s.TodayTokens), "tokens"),
-            (Dur(s.TodayActive), "active"),
-            (s.TodayFiles.ToString(), s.TodayFiles == 1 ? "file edited" : "files edited"),
-            (s.TodayCommands.ToString(), s.TodayCommands == 1 ? "command" : "commands"),
+            (Dur(s.TodayActive), T("active", "ativo")),
+            (s.TodayFiles.ToString(), s.TodayFiles == 1 ? T("file edited", "arquivo") : T("files edited", "arquivos")),
+            (s.TodayCommands.ToString(), s.TodayCommands == 1 ? T("command", "comando") : T("commands", "comandos")),
         ];
         float tw = (bw - 32) / tiles.Length;
         for (int i = 0; i < tiles.Length; i++)
@@ -300,12 +306,12 @@ public static partial class Scenes
             c.Round(cx0 + hr * slot + 1, cy + chH - bh, slot - 3, bh, MathF.Min(2.5f, (slot - 3) / 2), col);
         }
         foreach (int hr in new[] { 0, 6, 12, 18 })
-            c.Text(hr == 0 ? "12am" : hr == 12 ? "12pm" : hr < 12 ? $"{hr}am" : $"{hr - 12}pm", cx0 + hr * slot, cy + chH + 3, 9.5f, Tertiary);
+            c.Text(Pt ? $"{hr}h" : hr == 0 ? "12am" : hr == 12 ? "12pm" : hr < 12 ? $"{hr}am" : $"{hr - 12}pm", cx0 + hr * slot, cy + chH + 3, 9.5f, Tertiary);
 
         // ---- projects today
         float y2 = y + h1 + pad, h2 = h - h1 - pad, cw2 = (w - pad) / 2;
-        Card(c, m, x, y2, cw2, h2, "Projects", "today");
-        if (s.Projects.Count == 0) c.Text("No Claude activity yet today", x + 16, y2 + 50, 12.5f, Tertiary);
+        Card(c, m, x, y2, cw2, h2, T("Projects", "Projetos"), T("today", "hoje"));
+        if (s.Projects.Count == 0) c.Text(T("No Claude activity yet today", "Nenhuma atividade do Claude hoje"), x + 16, y2 + 50, 12.5f, Tertiary);
         long pmax = s.Projects.Count > 0 ? s.Projects[0].Tokens : 1;
         var live = m.Team.Live.ToList();
         for (int i = 0; i < Math.Min(4, s.Projects.Count); i++)
@@ -324,7 +330,7 @@ public static partial class Scenes
 
         // ---- this week
         float dx = x + cw2 + pad;
-        Card(c, m, dx, y2, cw2, h2, "This week", $"{Tok(s.Days.Sum())} tokens");
+        Card(c, m, dx, y2, cw2, h2, T("This week", "Esta semana"), $"{Tok(s.Days.Sum())} tokens");
         long dmax = Math.Max(1, s.Days.Max());
         float dslot = (cw2 - 32) / 7, dTop = y2 + 44, dH = 62;
         for (int d = 0; d < 7; d++)
@@ -333,7 +339,7 @@ public static partial class Scenes
             float v = s.Days[d] / (float)dmax, bh = MathF.Max(3, dH * v * grow);
             float bxd = dx + 16 + d * dslot + dslot * 0.2f, bwd = dslot * 0.6f;
             c.Round(bxd, dTop + dH - bh, bwd, bh, MathF.Min(5, bwd / 2), d == 6 ? Rgba(Blue) : WhiteA(s.Days[d] > 0 ? 0.32f : 0.08f));
-            c.Text(day.ToString("ddd")[..1], bxd + bwd / 2, dTop + dH + 4, 10.5f, d == 6 ? White : Tertiary, FontWeight.SemiBold, 0.5f);
+            c.Text(Day(day)[..1].ToUpperInvariant(), bxd + bwd / 2, dTop + dH + 4, 10.5f, d == 6 ? White : Tertiary, FontWeight.SemiBold, 0.5f);
         }
         long total = s.Models.Sum(mm => mm.Tokens);
         if (total > 0)

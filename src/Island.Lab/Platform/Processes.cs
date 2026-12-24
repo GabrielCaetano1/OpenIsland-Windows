@@ -58,6 +58,23 @@ public static class Processes
         finally { CloseHandle(snap); }
     }
 
+    /// <summary>The running programs with one of these names, each with its parent.</summary>
+    public static List<(int Pid, int Parent, string Exe)> Named(HashSet<string> exes)
+    {
+        var list = new List<(int, int, string)>();
+        var snap = CreateToolhelp32Snapshot(2 /* TH32CS_SNAPPROCESS */, 0);
+        if (snap == -1) return list;
+        try
+        {
+            var e = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
+            if (Process32FirstW(snap, ref e))
+                do if (exes.Contains(e.szExeFile)) list.Add(((int)e.th32ProcessID, (int)e.th32ParentProcessID, e.szExeFile));
+                while (Process32NextW(snap, ref e));
+        }
+        finally { CloseHandle(snap); }
+        return list;
+    }
+
     public static DateTime? Created(int pid)
     {
         var h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, (uint)pid);

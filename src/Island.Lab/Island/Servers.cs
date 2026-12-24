@@ -264,14 +264,14 @@ public sealed class Servers
             else
             {
                 // (the process you confirmed, and still the one behind that port)
-                if (!Listeners().Any(l => l.port == s.Port && l.pid == s.Pid)) { m.ShowToast("It is no longer running"); _serversAt = m.Clock - 1.5; return; }
+                if (!Listeners().Any(l => l.port == s.Port && l.pid == s.Pid)) { m.ShowToast(T("It is no longer running", "Já não está rodando")); _serversAt = m.Clock - 1.5; return; }
                 using var p = System.Diagnostics.Process.GetProcessById(s.Pid); p.Kill();
             }
             List = List.Where(x => x.Port != s.Port).ToList(); // eases out now, not at the next look
-            m.ShowToast($"Stopped {s.Kind} on :{s.Port}");
+            m.ShowToast(Pt ? $"{s.Kind} parado em :{s.Port}" : $"Stopped {s.Kind} on :{s.Port}");
             m.Bloub.React(Mascot.BloubState.Comet, m.Clock, 1.4);
         }
-        catch (Exception ex) { m.ShowToast("Couldn't stop it"); Diag.Log("stop server: " + ex.Message); }
+        catch (Exception ex) { m.ShowToast(T("Couldn't stop it", "Não consegui parar")); Diag.Log("stop server: " + ex.Message); }
         _serversAt = m.Clock - 1.5; // look again soon
     }
 

@@ -14,7 +14,8 @@ public sealed record SessionInfo(
     AgentData Data,         // live log, chat, plan (todos), changed files, model, context — a snapshot
     DateTime StatusSince,
     DateTime StartedAt,
-    string? AppSession = null);   // the conversation in the Claude app ("local_…"), when it runs there
+    string? AppSession = null,    // the conversation in the Claude app ("local_…"), when it runs there
+    string? Source = null);       // another program ("OpenCode"); null: Claude Code
 
 /// <summary>
 /// Reads the live Claude Code sessions without any configuration:
@@ -76,11 +77,15 @@ public sealed class ClaudeSessions : IDisposable
 
     readonly HashSet<string> _seen = new(), _files = new(StringComparer.OrdinalIgnoreCase);
 
+    int _worded = Lang.Version;
+
     List<SessionInfo> Read()
     {
         var list = new List<SessionInfo>();
         if (!Directory.Exists(SessionsDir)) return list;
         _seen.Clear(); _files.Clear();
+        // (another language: the steps are read again, and worded in it)
+        if (_worded != Lang.Version) { _worded = Lang.Version; _tails.Clear(); }
         // (the directory listing carries each file's size and date, so an unchanged session costs no read)
         foreach (var fi in new DirectoryInfo(SessionsDir).EnumerateFiles("*.json"))
         {
@@ -228,21 +233,21 @@ public sealed class ClaudeSessions : IDisposable
         }
         switch (tool)
         {
-            case "Edit": case "MultiEdit": return "Editing " + File("file_path");
-            case "Write": return "Writing " + File("file_path");
-            case "Read": return "Reading " + File("file_path");
-            case "NotebookEdit": return "Editing " + File("notebook_path");
+            case "Edit": case "MultiEdit": return T("Editing ", "Editando ") + File("file_path");
+            case "Write": return T("Writing ", "Escrevendo ") + File("file_path");
+            case "Read": return T("Reading ", "Lendo ") + File("file_path");
+            case "NotebookEdit": return T("Editing ", "Editando ") + File("notebook_path");
             case "Bash": case "PowerShell":
-                return S("description") is { Length: > 0 } d ? Clip(d) : "Running " + Clip(S("command") ?? "", 36);
-            case "Grep": return "Searching “" + Clip(S("pattern") ?? "", 30) + "”";
-            case "Glob": return "Finding " + Clip(S("pattern") ?? "", 34);
-            case "WebFetch": return "Reading " + (Uri.TryCreate(S("url"), UriKind.Absolute, out var u) ? u.Host : "a web page");
-            case "WebSearch": return "Searching the web: " + Clip(S("query") ?? "", 28);
-            case "Agent": case "Task": return "Agent: " + Clip(S("description") ?? "working", 36);
-            case "TodoWrite": return "Updating the plan";
-            case "Skill": return "Using " + (S("skill") ?? "a skill");
-            case "AskUserQuestion": return "Asking you a question";
-            case "Artifact": return "Publishing a page";
+                return S("description") is { Length: > 0 } d ? Clip(d) : T("Running ", "Executando ") + Clip(S("command") ?? "", 36);
+            case "Grep": return T("Searching “", "Procurando “") + Clip(S("pattern") ?? "", 30) + "”";
+            case "Glob": return T("Finding ", "Localizando ") + Clip(S("pattern") ?? "", 34);
+            case "WebFetch": return T("Reading ", "Lendo ") + (Uri.TryCreate(S("url"), UriKind.Absolute, out var u) ? u.Host : T("a web page", "uma página da web"));
+            case "WebSearch": return T("Searching the web: ", "Pesquisando na web: ") + Clip(S("query") ?? "", 28);
+            case "Agent": case "Task": return T("Agent: ", "Agente: ") + Clip(S("description") ?? T("working", "trabalhando"), 36);
+            case "TodoWrite": return T("Updating the plan", "Atualizando o plano");
+            case "Skill": return T("Using ", "Usando ") + (S("skill") ?? T("a skill", "uma habilidade"));
+            case "AskUserQuestion": return T("Asking you a question", "Fazendo uma pergunta a você");
+            case "Artifact": return T("Publishing a page", "Publicando uma página");
         }
         if (tool.StartsWith("mcp__"))
         {

@@ -90,16 +90,16 @@ public static class Approvals
     /// <summary>Your switch. Returns what to tell you: it only says off once the hook is really out.</summary>
     public static string Switch(bool on)
     {
-        if (SettingsFile == null) return "Not while testing";
-        if (on && On) return "Already on";
+        if (SettingsFile == null) return T("Not while testing", "Não durante um teste");
+        if (on && On) return T("Already on", "Já está ligado");
         try
         {
             if (on) Start(); else { TakeOut(); Close(); }
             Prefs.SetApprove(on);
-            return on ? "On. Claude's settings were updated" : "Off. The hook was taken out of Claude's settings";
+            return on ? T("On. Claude's settings were updated", "Ligado. Os ajustes do Claude foram atualizados") : T("Off. The hook was taken out of Claude's settings", "Desligado. O gancho saiu dos ajustes do Claude");
         }
-        catch (InvalidDataException) { return "Claude's settings file can't be read"; }
-        catch (Exception ex) { Diag.Log("approvals: " + ex.Message); return "Couldn't change Claude's settings"; }
+        catch (InvalidDataException) { return T("Claude's settings file can't be read", "Não consigo ler o arquivo de ajustes do Claude"); }
+        catch (Exception ex) { Diag.Log("approvals: " + ex.Message); return T("Couldn't change Claude's settings", "Não consegui mudar os ajustes do Claude"); }
     }
 
     static bool _placed;

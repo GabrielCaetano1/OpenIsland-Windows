@@ -56,11 +56,11 @@ public sealed partial class AgentTeam
 
     static string NowLine(Agent a) => a.Status switch
     {
-        AgentStatus.Working => a.Data.Log.Count > 0 ? a.Data.Log[^1] : "Thinking…",
-        AgentStatus.NeedsYou => a.Ask == null ? (a.AppSession != null ? "Needs you in Claude" : "Needs you in its terminal") : a.Ask.Tool == "AskUserQuestion" ? "Has a question for you" : "Needs your permission",
-        AgentStatus.Done => "Finished",
-        AgentStatus.Ended => a.LastError ?? "Stopped",
-        _ => "Ready for your next message",
+        AgentStatus.Working => a.Data.Log.Count > 0 ? a.Data.Log[^1] : T("Thinking…", "Pensando…"),
+        AgentStatus.NeedsYou => a.Ask == null ? (a.Source != null ? Pt ? $"Esperando você no {a.Source}" : $"Needs you in {a.Source}" : a.AppSession != null ? T("Needs you in Claude", "Esperando você no Claude") : T("Needs you in its terminal", "Esperando você no terminal")) : a.Ask.Tool == "AskUserQuestion" ? T("Has a question for you", "Tem uma pergunta para você") : T("Needs your permission", "Precisa da sua permissão"),
+        AgentStatus.Done => T("Finished", "Terminou"),
+        AgentStatus.Ended => a.LastError ?? T("Stopped", "Parou"),
+        _ => T("Ready for your next message", "Pronto para a próxima mensagem"),
     };
 
     /// <summary>The steps of the turn he is on (everything since your last message), oldest first.</summary>
@@ -159,7 +159,8 @@ public sealed partial class AgentTeam
         }
 
         // ---- the message box
-        Field(c, m, Message, "input:msg", x0 + 20, msgY, w - 40, 44, Pop(3), true);
+        if (a.Source == null) Field(c, m, Message, "input:msg", x0 + 20, msgY, w - 40, 44, Pop(3), true);
+        else c.Text(Pt ? $"Conversa do {a.Source}: aqui você acompanha, e responde por lá" : $"A conversation in {a.Source}: watch it here, answer it there", x0 + w / 2, msgY + 13, 12.5f, WhiteA(0.4f * Pop(3)), FontWeight.Regular, 0.5f, w - 40);
 
         SideActions(c, m, a, x0, y0, w, vf);
     }
@@ -172,7 +173,8 @@ public sealed partial class AgentTeam
         void Word(string s) { float tw = c.Measure(s, 11); x -= tw; c.Text(s, x, y, 11, col); x -= 9; }
         var age = DateTime.UtcNow - a.StartedAt;
         Word(age.TotalHours >= 1 ? $"{(int)age.TotalHours}h {age.Minutes}m" : $"{Math.Max(1, (int)age.TotalMinutes)}m");
-        if (a.ForkOf != null) Word("side question");
+        if (a.ForkOf != null) Word(T("side question", "pergunta à parte"));
+        if (a.Source != null) Word(a.Source);
         if (a.Data.Cost > 0) Word($"${a.Data.Cost:0.00}");
         if (a.Data.Context > 0)
         {
@@ -194,12 +196,12 @@ public sealed partial class AgentTeam
         double t = m.Clock; float gap = 10;
         var todos = a.Data.Todos; int files = a.Data.Changes.Count;
         bool dots = todos.Count is > 0 and <= 8;
-        string planL = todos.Count > 0 ? $"{a.Data.TodosDone} of {todos.Count}" : "", filesL = files == 1 ? "1 file" : $"{files} files";
+        string planL = todos.Count > 0 ? $"{a.Data.TodosDone} {T("of", "de")} {todos.Count}" : "", filesL = files == 1 ? T("1 file", "1 arquivo") : $"{files} {T("files", "arquivos")}";
         float planW = todos.Count > 0 ? 8 + (dots ? todos.Count * 12 - 4 : 40) + 6 + c.Measure(planL, 11.5f, FontWeight.SemiBold) + 8 : 0;
         float filesW = files > 0 ? 8 + 14 + 5 + c.Measure(filesL, 11.5f, FontWeight.SemiBold) + 8 : 0;
-        float actW = a.Data.Feed.Count > 0 ? 8 + c.Measure("Activity", 11.5f, FontWeight.SemiBold) + 8 : 0;
+        float actW = a.Data.Feed.Count > 0 ? 8 + c.Measure(T("Activity", "Atividade"), 11.5f, FontWeight.SemiBold) + 8 : 0;
         float chips = planW + filesW + actW + gap * ((planW > 0 ? 1 : 0) + (filesW > 0 ? 1 : 0) + (actW > 0 ? 1 : 0));
-        string task = a.Title ?? a.Prompt ?? (a.Island ? "" : "No task yet");
+        string task = a.Title ?? a.Prompt ?? (a.Island ? "" : T("No task yet", "Nenhuma tarefa ainda"));
         float taskW = MathF.Min(c.Measure(task, 12.5f), MathF.Max(60, MathF.Min(210, w - 48 - chips)));
         float x = x0 + w / 2 - (taskW + chips) / 2;
         c.Text(task, x, y + 2, 12.5f, WhiteA(0.46f * k), FontWeight.Regular, 0, taskW);
@@ -242,7 +244,7 @@ public sealed partial class AgentTeam
         if (actW > 0)
         {
             bool lit = Chip("atab:activity", actW, _sheet && Panel == TeamPanel.Activity);
-            c.Text("Activity", x + 8, y + 3, 11.5f, WhiteA((lit ? 1 : 0.5f) * k), FontWeight.SemiBold);
+            c.Text(T("Activity", "Atividade"), x + 8, y + 3, 11.5f, WhiteA((lit ? 1 : 0.5f) * k), FontWeight.SemiBold);
         }
     }
 
@@ -265,7 +267,7 @@ public sealed partial class AgentTeam
         if (a.Data.LastReply is not { Length: > 0 } reply)
         {
             _scrollMax = 0;
-            c.Text(a.Island ? "Starting up…" : "Nothing yet. Its steps and its answers show up here", cx, top + 34, 12.5f, WhiteA(0.38f * k0), FontWeight.Regular, 0.5f, w);
+            c.Text(a.Island ? T("Starting up…", "Começando…") : a.Source == OtherAgents.Antigravity ? T("Antigravity only says whether it is working", "O Antigravity só informa se está trabalhando") : T("Nothing yet. Its steps and its answers show up here", "Nada ainda. As etapas e respostas aparecem aqui"), cx, top + 34, 12.5f, WhiteA(0.38f * k0), FontWeight.Regular, 0.5f, w);
             return;
         }
         string text = Plain(reply.Length > 1400 ? reply[..1400] + "…" : reply);
@@ -290,12 +292,12 @@ public sealed partial class AgentTeam
         if (hov || m.HoverHit == "atab:activity:earlier")
         {
             // what came before, and a way to take his words with you
-            float ew = c.Measure("Earlier", 10.5f, FontWeight.SemiBold) + 28, ex = bx + bw - 10 - ew, ey = top - 11;
+            float ew = c.Measure(T("Earlier", "Anteriores"), 10.5f, FontWeight.SemiBold) + 28, ex = bx + bw - 10 - ew, ey = top - 11;
             bool eh = m.Hit("atab:activity:earlier", ex, ey, ew, 22);
             c.Round(ex, ey, ew, 22, 11, Rgba(eh ? 0x343438u : 0x232326u));
             c.Icon(IcUp, ex + 12, ey + 11, 8, WhiteA(0.8f));
-            c.Text("Earlier", ex + 20, ey + 4, 10.5f, WhiteA(0.85f), FontWeight.SemiBold);
-            if (hov && !eh) c.Text("Click to copy", bx + 14, top - 15, 10.5f, WhiteA(0.4f), FontWeight.SemiBold);
+            c.Text(T("Earlier", "Anteriores"), ex + 20, ey + 4, 10.5f, WhiteA(0.85f), FontWeight.SemiBold);
+            if (hov && !eh) c.Text(T("Click to copy", "Clique para copiar"), bx + 14, top - 15, 10.5f, WhiteA(0.4f), FontWeight.SemiBold);
         }
     }
 
@@ -318,18 +320,18 @@ public sealed partial class AgentTeam
             if (ic == IcDot) c.Circle(rx + 7, y + 9, 2.4f, WhiteA(al * k)); else c.Icon(ic, rx + 7, y + 9, 11, WhiteA(al * k));
             c.Text(s.Text, rx + 22, y, 12.5f, WhiteA(al * k), FontWeight.Regular, 0, tw);
         }
-        if (more > 0) c.Text(more == 1 ? "+ 1 earlier step" : $"+ {more} earlier steps", cx, top + 4 + shown * pitch + 1, 11, WhiteA((hov ? 0.5f : 0.26f) * k), FontWeight.Regular, 0.5f);
+        if (more > 0) c.Text(more == 1 ? T("+ 1 earlier step", "+ 1 etapa anterior") : $"+ {more} {T("earlier steps", "etapas anteriores")}", cx, top + 4 + shown * pitch + 1, 11, WhiteA((hov ? 0.5f : 0.26f) * k), FontWeight.Regular, 0.5f);
 
         // your message to it, at the foot of the stage
         string? you = null;
         for (int i = a.Data.Feed.Count - 1; i >= 0; i--) if (a.Data.Feed[i].Kind == FeedKind.You) { you = a.Data.Feed[i].Text; break; }
         if (you == null) return;
         you = you.Replace('\n', ' ');
-        float lw = c.Measure("You", 12.5f, FontWeight.SemiBold), yw = MathF.Min(c.Measure(you, 12.5f), w - 28 - lw - 7), pw = lw + 7 + yw + 28, px = cx - pw / 2, py = top + 100;
+        float lw = c.Measure(T("You", "Você"), 12.5f, FontWeight.SemiBold), yw = MathF.Min(c.Measure(you, 12.5f), w - 28 - lw - 7), pw = lw + 7 + yw + 28, px = cx - pw / 2, py = top + 100;
         float e = Out5((float)(_now - _deckAt) / 0.5f);
         py += (1 - e) * 14;
         c.Round(px, py, pw, 33, 16.5f, WithA(Rgba(0x151517), k * e));
-        c.Text("You", px + 14, py + 8, 12.5f, WithA(agl, k * e), FontWeight.SemiBold);
+        c.Text(T("You", "Você"), px + 14, py + 8, 12.5f, WithA(agl, k * e), FontWeight.SemiBold);
         c.Text(you, px + 14 + lw + 7, py + 8, 12.5f, WhiteA(0.86f * k * e), FontWeight.Regular, 0, yw);
     }
 
@@ -344,7 +346,7 @@ public sealed partial class AgentTeam
         var qs = a.Ask is { Tool: "AskUserQuestion" } ask ? Questions(ask) : [];
         if (qs.Length > 0)
         {
-            head = qs.Length > 1 ? $"Question {Math.Min(a.AskStep, qs.Length - 1) + 1} of {qs.Length}" : "A question for you";
+            head = qs.Length > 1 ? $"{T("Question", "Pergunta")} {Math.Min(a.AskStep, qs.Length - 1) + 1} {T("of", "de")} {qs.Length}" : T("A question for you", "Uma pergunta para você");
             var now = qs[Math.Min(a.AskStep, qs.Length - 1)];
             body = Safe.Plain(now.Q);
             // (a question or an answer that would be cut is one to read in Claude)
@@ -355,14 +357,14 @@ public sealed partial class AgentTeam
         else if (a.Ask != null)
         {
             bool plan = a.Ask.Tool == "ExitPlanMode";
-            head = plan ? "Its plan · needs your OK" : $"{Safe.Plain(a.Ask.Tool)} · needs your permission";
-            code = a.Ask.Full != null || a.Ask.Summary.StartsWith("run: ", StringComparison.Ordinal);
-            body = a.Ask.Full ?? (code ? a.Ask.Summary[5..] : "Wants to " + a.Ask.Summary);
+            head = plan ? T("Its plan · needs your OK", "O plano dele · precisa do seu OK") : $"{Safe.Plain(a.Ask.Tool)} · {T("needs your permission", "precisa da sua permissão")}";
+            code = a.Ask.Full != null || a.Ask.Summary.StartsWith(RunTag, StringComparison.Ordinal);
+            body = a.Ask.Full ?? (code ? a.Ask.Summary[RunTag.Length..] : T("Wants to ", "Quer ") + a.Ask.Summary);
         }
         else
         {
-            head = "Answer it where it runs";
-            body = a.WaitingFor is { Length: > 0 } wf && wf != "dialog open" ? char.ToUpperInvariant(wf[0]) + wf[1..] : "It is waiting for your answer";
+            head = T("Answer it where it runs", "Responda onde ele está rodando");
+            body = a.WaitingFor is { Length: > 0 } wf && wf != "dialog open" ? char.ToUpperInvariant(wf[0]) + wf[1..] : T("It is waiting for your answer", "Ele está esperando a sua resposta");
         }
         // a request is shown whole: the island grows a little, and what still doesn't fit scrolls
         const float CodeSize = 12.5f, Pad = 6;
@@ -408,7 +410,7 @@ public sealed partial class AgentTeam
             c.Text(label, bx + bw / 2, yy + 8, 13, white ? new Color4(0.07f, 0.07f, 0.07f, k * e) : WhiteA((look == 1 ? 0.62f : 1) * k * e), FontWeight.SemiBold, 0.5f, bw - 14);
             return hov;
         }
-        string there = a.AppSession != null ? "Answer in Claude" : "Open terminal";
+        string there = a.Source != null ? Pt ? $"Abrir {a.Source}" : $"Open {a.Source}" : a.AppSession != null ? T("Answer in Claude", "Abrir no Claude") : T("Open terminal", "Abrir terminal");
         if (rich && !a.Island) Button("act:window", there, ix, 140, 0, 2);
         else if (qs.Length > 0)
         {
@@ -420,17 +422,17 @@ public sealed partial class AgentTeam
             if (sum > avail) for (int i = 0; i < n; i++) ws[i] = avail / n;
             float ox = ix;
             for (int i = 0; i < n; i++) { Button($"ans:{i}:{id}", Safe.Plain(opts[i]), ox, ws[i], i, 0); ox += ws[i] + gap; }
-            Button("ans:skip:" + id, "Skip", ix + iw - skipW, skipW, n, 1);
+            Button("ans:skip:" + id, T("Skip", "Pular"), ix + iw - skipW, skipW, n, 1);
         }
         else if (a.Ask != null)
         {
-            Button("perm:deny:" + id, "Deny", ix, 84, 0, 1);
-            if (read) Button("perm:allow:" + id, a.Ask.Tool == "ExitPlanMode" ? "Approve" : "Allow", ix + 90, 96, 1, 2);
+            Button("perm:deny:" + id, T("Deny", "Negar"), ix, 84, 0, 1);
+            if (read) Button("perm:allow:" + id, a.Ask.Tool == "ExitPlanMode" ? T("Approve", "Aprovar") : T("Allow", "Permitir"), ix + 90, 96, 1, 2);
             else
             {
                 // (what you have not seen the end of can't be allowed yet)
                 if (!a.Island) Button("act:window", there, ix + 90, 140, 1, 1);
-                if (!tooLong) c.Text("Scroll down to allow", ix + iw, oy + 9, 11.5f, WhiteA(0.6f * k), FontWeight.SemiBold, 1);
+                if (!tooLong) c.Text(T("Scroll down to allow", "Role até o fim para permitir"), ix + iw, oy + 9, 11.5f, WhiteA(0.6f * k), FontWeight.SemiBold, 1);
             }
         }
         else if (!a.Island) Button("act:window", there, ix, 140, 0, 2);
@@ -441,8 +443,8 @@ public sealed partial class AgentTeam
     {
         _scrollMax = 0;
         var keep = BubblePop(c, cx, top, since, out float pk);
-        float k = k0 * pk, bw = 104, tw = w - 36 - bw - 14;
-        string kept = a.ErrorHelp ?? "What it did so far is kept. Restart, and it carries on from there.";
+        float k = k0 * pk, bw = Pt && a.ErrorHelp != null ? 144 : Pt ? 112 : 104, tw = w - 36 - bw - 14;
+        string kept = a.ErrorHelp ?? T("What it did so far is kept. Restart, and it carries on from there.", "O que ele fez até agora está guardado. Reinicie e ele continua de onde parou.");
         if (kept.Length > 190) kept = kept[..189] + "…";
         float th = c.WrappedHeight(kept, 13.5f, tw), bh = MathF.Max(th, 35) + 28;
         Tail(c, cx, top, WithA(agd, k));
@@ -453,7 +455,7 @@ public sealed partial class AgentTeam
         c.Round(bx, by, bw, 35, 17.5f, WhiteA((hov ? 1 : 0.94f) * k));
         var ink = new Color4(0.07f, 0.07f, 0.07f, k);
         c.Icon(IcRestart, bx + 20, by + 17.5f, 11, ink);
-        c.Text(a.ErrorHelp != null ? "Try again" : "Restart", bx + 33, by + 8, 13, ink, FontWeight.SemiBold);
+        c.Text(a.ErrorHelp != null ? T("Try again", "Tentar de novo") : T("Restart", "Reiniciar"), bx + 33, by + 8, 13, ink, FontWeight.SemiBold);
         c.Transform = keep;
     }
 
@@ -473,9 +475,9 @@ public sealed partial class AgentTeam
             c.Text(label, tx, top + 11, 11.5f, WhiteA((on ? 0.95f : hov ? 0.7f : 0.38f) * k), FontWeight.SemiBold);
             tx += tw + 14;
         }
-        Tab("atab:activity", "Activity", TeamPanel.Activity);
-        if (a.Data.Todos.Count > 0) Tab("atab:plan", $"Plan · {a.Data.TodosDone} of {a.Data.Todos.Count}", TeamPanel.Plan);
-        if (a.Data.Changes.Count > 0) Tab("atab:files", a.Data.Changes.Count == 1 ? "1 changed file" : $"{a.Data.Changes.Count} changed files", TeamPanel.Files);
+        Tab("atab:activity", T("Activity", "Atividade"), TeamPanel.Activity);
+        if (a.Data.Todos.Count > 0) Tab("atab:plan", $"{T("Plan", "Plano")} · {a.Data.TodosDone} {T("of", "de")} {a.Data.Todos.Count}", TeamPanel.Plan);
+        if (a.Data.Changes.Count > 0) Tab("atab:files", a.Data.Changes.Count == 1 ? T("1 changed file", "1 arquivo alterado") : $"{a.Data.Changes.Count} {T("changed files", "arquivos alterados")}", TeamPanel.Files);
         float qx = x + w - 24, qy = top + 19;
         bool ch = m.Hit("sheet:close", qx - 13, qy - 13, 26, 26);
         c.Circle(qx, qy, 10, WhiteA((ch ? 0.2f : 0.1f) * k));
@@ -519,7 +521,7 @@ public sealed partial class AgentTeam
             if (!(Safe.IsLocalPath(full) && File.Exists(full) && FileIcon(c, Images.Icon + full, x + 8, y + 7, 18, k)))
                 FileIcon(c, Images.Kind + "x" + (ext.Length > 1 ? ext : ".txt"), x + 8, y + 7, 18, k);
             float nw = MathF.Min(c.Measure(name, 12.5f, FontWeight.SemiBold), w * 0.5f);
-            string edits = f.Edits == 1 ? "1 edit" : $"{f.Edits} edits";
+            string edits = f.Edits == 1 ? T("1 edit", "1 edição") : $"{f.Edits} {T("edits", "edições")}";
             float ew = c.Measure(edits, 11, FontWeight.SemiBold);
             c.Text(name, x + 34, y + 7, 12.5f, WhiteA(0.94f * k), FontWeight.SemiBold, 0, nw);
             c.Text(dir, x + 34 + nw + 9, y + 8.5f, 11, WhiteA(0.38f * k), FontWeight.Regular, 0, MathF.Max(0, w - 34 - nw - 9 - ew - 22));
@@ -540,12 +542,12 @@ public sealed partial class AgentTeam
     {
         float ak = Math.Clamp(_acts, 0, 1) * vf;
         if (ak < 0.01f) return;
-        (string id, char icon, string label, uint? tint) first = !a.Island ? ("act:window", IcWindow, a.AppSession != null ? "Open in Claude" : "Go to terminal", (uint?)0x0A84FF)
-            : a.Status is AgentStatus.Working or AgentStatus.NeedsYou ? ("act:stop", IcStop, "Stop", (uint?)0xFF453A)
-            : a.Status == AgentStatus.Ended ? ("act:restart", IcRestart, "Restart", (uint?)0x30D158)
-            : ("act:terminal", IcTerminal, "Open in terminal", (uint?)null);
+        (string id, char icon, string label, uint? tint) first = !a.Island ? ("act:window", IcWindow, a.Source != null ? Pt ? $"Abrir {a.Source}" : $"Open {a.Source}" : a.AppSession != null ? T("Open in Claude", "Abrir no Claude") : T("Go to terminal", "Ir ao terminal"), (uint?)0x0A84FF)
+            : a.Status is AgentStatus.Working or AgentStatus.NeedsYou ? ("act:stop", IcStop, T("Stop", "Parar"), (uint?)0xFF453A)
+            : a.Status == AgentStatus.Ended ? ("act:restart", IcRestart, T("Restart", "Reiniciar"), (uint?)0x30D158)
+            : ("act:terminal", IcTerminal, T("Open in terminal", "Abrir no terminal"), (uint?)null);
         Span<(string id, char icon, string label, uint? tint)> acts =
-            [first, ("act:editor", IcCode, Shell.EditorName, null), ("act:folder", IcFolder, "Folder", null), ("act:close", IcClose, "Close", null)];
+            [first, ("act:editor", IcCode, Shell.EditorName, null), ("act:folder", IcFolder, T("Folder", "Pasta"), null), ("act:close", IcClose, T("Close", "Fechar"), null)];
         int n = a.Island ? 4 : 3;
         for (int i = 0; i < n; i++)
         {
@@ -597,7 +599,7 @@ public sealed partial class AgentTeam
                     """{"questions":[{"question":"Show the status as a dot or as a word?","options":[{"label":"A dot"},{"label":"A word"},{"label":"Both"}]},{"question":"Where should it sit in the island?","options":[{"label":"Beside the time"},{"label":"Under Bloub"}]}]}"""));
                 Transition(m, a, AgentStatus.NeedsYou); break;
             case "perm":
-                a.Ask = new PermissionAsk("demo", "Bash", "run: npm test", JsonNode.Parse("""{"command":"npm test"}"""));
+                a.Ask = new PermissionAsk("demo", "Bash", RunTag + "npm test", JsonNode.Parse("""{"command":"npm test"}"""));
                 Transition(m, a, AgentStatus.NeedsYou); break;
             case "done":
                 a.Ask = null; a.LastError = null;

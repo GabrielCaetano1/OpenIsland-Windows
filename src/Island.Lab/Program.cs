@@ -9,16 +9,21 @@ using static Island.Lab.Platform.Native;
 namespace Island.Lab;
 
 /// <summary>
-/// The island: a transparent, click-through, always-on-top overlay at the top-center of the primary
-/// monitor, rendered at the display's refresh rate. It registers no keyboard shortcuts.
+/// The island: a transparent, click-through, always-on-top overlay at the top-center of the monitor
+/// chosen in Settings (the main one at first), rendered at the display's refresh rate. It registers no keyboard shortcuts.
 /// </summary>
 static class Program
 {
+    const uint WM_DISPLAYCHANGE = 0x007E, WM_DPICHANGED = 0x02E0;
     const float LogicalW = 800, LogicalH = 560;
 
     static nint _hwnd;
     static float _scale = 1;
     static int _winX, _winY;
+    /// <summary>The screen the island is on, and when to look again at which one that is (0: nothing changed).</summary>
+    static RECT _mon;
+    static long _placeAt;
+    static string _screenAsked = "";
     static IslandModel _model = null!;
     static WndProc? _proc;
     static Vector2 _cursor;
@@ -73,16 +78,11 @@ static class Program
 
         _hwnd = CreateOverlay("OpenIsland");
 
-        _scale = Shot.Scale ?? GetDpiForWindow(_hwnd) / 96f;
-        int pw = (int)MathF.Round(LogicalW * _scale), ph = (int)MathF.Round(LogicalH * _scale);
-        var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
-        GetMonitorInfoW(MonitorFromWindow(_hwnd, 1 /* primary */), ref mi);
-        _winX = mi.rcMonitor.Left + (mi.rcMonitor.Right - mi.rcMonitor.Left - pw) / 2;
-        _winY = mi.rcMonitor.Top;
-        SetWindowPos(_hwnd, HWND_TOPMOST, _winX, _winY, pw, ph, SWP_NOACTIVATE);
-
-        using var gpu = new Gpu(_hwnd, pw, ph, _scale);
-        using var renderer = new FrameRenderer(gpu);
+        Locate(out int pw, out int ph);
+        // (the device stays when the island goes to another screen; the window's surface is made again for its size)
+        using var device = new GpuDevice();
+        var gpu = new Gpu(device, _hwnd, pw, ph, _scale);
+        var renderer = new FrameRenderer(gpu);
         _model = new IslandModel { Hwnd = _hwnd };
         // dev: ISLAND_UPTIME=253000 starts his clock as if the island had been running that many seconds (nothing may coarsen or freeze after days)
         if (double.TryParse(Environment.GetEnvironmentVariable("ISLAND_UPTIME"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double uptime)) _model.Clock = uptime;
@@ -128,6 +128,19 @@ static class Program
             if (_dryOut is { } dry) { _dryOut = null; SendOut(new PocketItem { Path = dry, Name = Path.GetFileName(dry), Kind = PocketItem.KindOf(dry) }, Frame, dry: true); }
         }
 
+        // to the screen chosen in Settings, or back to the main one when that is gone; also after a change of resolution or scale
+        void Place()
+        {
+            var (x, y, was) = (_winX, _winY, _scale);
+            if (!Locate(out int w, out int h)) { _placeAt = Environment.TickCount64 + 500; return; }   // (Windows is still switching screens)
+            if (w == gpu.Width && h == gpu.Height && _scale == was) { if ((x, y) != (_winX, _winY)) Log($"screen: at {_winX},{_winY}"); return; }
+            renderer.Dispose(); gpu.Dispose();
+            gpu = new Gpu(device, _hwnd, w, h, _scale);
+            renderer = new FrameRenderer(gpu);
+            _stillTicks = 0;
+            Log($"screen: at {_winX},{_winY} {w}x{h} scale={_scale}");
+        }
+
         // one tick: the model, the drawing, the stage. True when the island is done (a shot was saved, the demo ended).
         bool Frame()
         {
@@ -137,14 +150,15 @@ static class Program
             float dt = (float)Math.Min(now - last, 0.05);
             last = now;
 
-            if (!welcomed && now > 0.35 && !Away()) { welcomed = true; if (_demo == null) StartWelcome(mi.rcMonitor); }
+            if (!welcomed && now > 0.35 && !Away()) { welcomed = true; if (_demo == null) StartWelcome(_mon); }
             // Dev: ISLAND_DEMO="focus:<agent#>[:plan|files]" or "team" opens a screen without touching the mouse.
             if (_demo != null && now > 2.5) { RunDemo(_demo); _demo = null; }
             if (_demoPlan.Count > 0 && _model.Clock >= _demoPlan[0].At) { var d = _demoPlan[0]; _demoPlan.RemoveAt(0); d.Do(); }
             if (now >= nextCheck)
             {
                 nextCheck = now + 0.25;
-                _model.WindowAtTop = !Bench && WindowUnderIsland();
+                _tray?.Reword();
+                _model.WindowAtTop = Bench ? BenchAtTop : WindowUnderIsland();
                 if (now >= nextTopmost) { nextTopmost = now + 2; SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
                 // Our own full-screen welcome makes Windows report "busy": ignore that while it plays.
                 bool fullscreen = !Bench && _welcome == null && FullscreenAppActive();
@@ -156,6 +170,10 @@ static class Program
                     _model.Visibility.To(hide ? 0 : 1);
                 }
             }
+
+            // (never while he is out on the stage: he comes back to where he left from)
+            if (Prefs.Screen != _screenAsked) { _screenAsked = Prefs.Screen; _placeAt = Environment.TickCount64 + 250; }   // (the choice is seen gliding first)
+            if (_placeAt != 0 && Environment.TickCount64 >= _placeAt && _welcome == null) { _placeAt = 0; Place(); }
 
             GetCursorPos(out var p);
             _cursor = new Vector2((p.X - _winX) / _scale, (p.Y - _winY) / _scale);
@@ -183,21 +201,22 @@ static class Program
             long pt1 = Stopwatch.GetTimestamp();
             renderer.Render(_model); // redraws (and presents) only what changed, if anything
             _stillTicks = renderer.Presented ? 0 : _stillTicks + 1;
+            if (_shotNow is { } sf) { _shotNow = null; Shot.Save(gpu, sf); }
             if (Shot.Plan is { } shot && now >= shot.At) { Shot.Save(gpu, shot.File); _model.Team.Dispose(); _tray?.Dispose(); return true; }
             if (Shot.Film != null && Shot.FilmFrame(gpu, now)) { _model.Team.Dispose(); _tray?.Dispose(); return true; }
             // the hover target is only known after drawing, so a mouse that stops on a button gets its cursor here
             if (inside && CursorId() is var want && want != _shownCursor) { _shownCursor = want; SetCursor(LoadCursorW(0, want)); }
             else if (!inside) _shownCursor = 0;
             if (Perf) PerfSample(now, pt0, pt1, Stopwatch.GetTimestamp());
-            if (_replayWelcome) { _replayWelcome = false; EndWelcome(); StartWelcome(mi.rcMonitor); }
+            if (_replayWelcome) { _replayWelcome = false; EndWelcome(); StartWelcome(_mon); }
             // A session finished: he himself goes out to your pointer and says so (nothing opens in the island).
             if (_welcome == null && _model.PendingFlight is { } pf)
             {
                 _model.PendingFlight = null;
                 if (!_model.Hidden)
                 {
-                    string who = pf.Agent?.Name ?? (pf.Title.EndsWith(" is done") ? pf.Title[..^8] : pf.Title);
-                    StartStage(mi.rcMonitor, g => new DoneFlight(g, _model.Film, who, pf.Agent?.Color), () => _model.DoneLanded(pf.Agent, pf.Title, pf.Text));
+                    string who = pf.Agent?.Name ?? "Claude";
+                    StartStage(_mon, g => new DoneFlight(g, _model.Film, who, pf.Agent?.Color), () => _model.DoneLanded(pf.Agent, pf.Title, pf.Text));
                 }
                 else if (pf.Agent != null) _model.AgentAlert(pf.Agent, pf.Title, pf.Text);
             }
@@ -206,8 +225,8 @@ static class Program
             if (_welcome != null)
             {
                 var (w, _, _, landed) = _welcome.Value;
-                var sp = new Vector2((p.X - mi.rcMonitor.Left) / _scale, (p.Y - mi.rcMonitor.Top) / _scale);
-                if (_fakeCursor is { } fk && now >= fk.At) sp = new Vector2((_winX - mi.rcMonitor.Left) / _scale + fk.P.X, (_winY - mi.rcMonitor.Top) / _scale + fk.P.Y);   // (dev: ISLAND_CURSOR is the stage's pointer too)
+                var sp = new Vector2((p.X - _mon.Left) / _scale, (p.Y - _mon.Top) / _scale);
+                if (_fakeCursor is { } fk && now >= fk.At) sp = new Vector2((_winX - _mon.Left) / _scale + fk.P.X, (_winY - _mon.Top) / _scale + fk.P.Y);   // (dev: ISLAND_CURSOR is the stage's pointer too)
                 w.Frame(dt, sp);
                 // ISLAND_STAGESHOT="0.9,1.6,2.7:C:\out\intro": saves the stage's own frame at those moments (to check a scene without filming the screen)
                 if (_stageShots is { } ss && _stageShot < ss.Times.Length && w.Clock >= ss.Times[_stageShot])
@@ -302,6 +321,8 @@ static class Program
     // ---- ISLAND_PERF=1 logs, every 3 s: ticks and frames drawn per second, and where a tick's time goes.
     // ISLAND_BENCH=1: a fixed state for measuring (never auto-retracts or hides for other windows).
     static readonly bool Bench = Environment.GetEnvironmentVariable("ISLAND_BENCH") == "1";
+    /// <summary>Dev (ISLAND_ATTOP=1, with ISLAND_BENCH): as if a window were under the island, so it folds.</summary>
+    static readonly bool BenchAtTop = Environment.GetEnvironmentVariable("ISLAND_ATTOP") == "1";
     static readonly bool Perf = Environment.GetEnvironmentVariable("ISLAND_PERF") == "1";
     static double _perfAt, _pUpd, _pRen, _pPres, _pBusy; static int _pFrames, _pDrawn, _pLate; static long _pBusyFrom;
     static void PerfSample(double now, long t0, long t1, long t2)
@@ -337,6 +358,7 @@ static class Program
     static string? _demo = Environment.GetEnvironmentVariable("ISLAND_DEMO");
     static readonly bool DemoMode = Environment.GetEnvironmentVariable("ISLAND_DEMO") != null;
     static readonly List<(double At, Action Do)> _demoPlan = new();
+    static string? _shotNow;
 
     static void RunDemo(string demo)
     {
@@ -375,6 +397,21 @@ static class Program
                         case "catch": _model.DragEntered(_demoHeld = DemoPayload("drop", arg)); break;
                         case "droplink": _model.DragEntered(_demoHeld = DemoPayload("droplink", arg)); break;
                         case "leave": _model.DragLeft(); break;
+                        case "status":   // (what a session reports next: "status 0 waiting")
+                        {
+                            var q = arg.Split(' ');
+                            if (int.TryParse(q[0], out int si) && _model.Team.Live.ElementAtOrDefault(si) is { } sa) _model.Team.DemoStatus(_model, sa, q.ElementAtOrDefault(1) ?? "");
+                            break;
+                        }
+                        case "dismiss": _model.Dismiss(); break;
+                        case "shot": _shotNow = arg; break;   // (the frame at this moment, to a file; the tour goes on)
+                        case "screen":   // "screen 100,60,1100,700,1.5": a second screen appears; "screen off": it is unplugged
+                        {
+                            var q = arg.Split(',').Select(v => float.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out float n) ? n : 0).ToArray();
+                            Screens.Fake = q.Length < 5 ? null : new Screen("pretend", 0, new RECT { Left = (int)q[0], Top = (int)q[1], Right = (int)(q[0] + q[2]), Bottom = (int)(q[1] + q[3]) }, q[4], false);
+                            _placeAt = Environment.TickCount64;
+                            break;
+                        }
                         case "land": if (_demoHeld is { } held) _model.DropLanded(held, new Vector2(IslandModel.CX + 150, _model.Top + 150)); break;
                     }
                 }));
@@ -391,7 +428,7 @@ static class Program
             _demoPlan.Add((_model.Clock + 1.2, () =>
             {
                 var a = _model.Team.Live.FirstOrDefault(x => needs == (x.Status == AgentStatus.NeedsYou)) ?? _model.Team.Live.FirstOrDefault();
-                if (a != null) _model.AgentAlert(a, needs ? $"{a.Name} needs you" : $"{a.Name} is done", needs ? a.Activity : "Stopped both local servers because your PC was running low on memory");
+                if (a != null) _model.AgentAlert(a, needs ? AgentTeam.NeedsTitle(a) : AgentTeam.DoneTitle(a), needs ? a.Activity : "Stopped both local servers because your PC was running low on memory");
             }));
         }
         else if (p[0] == "finish") _model.Team.FinishDemo(_model);
@@ -502,6 +539,21 @@ static class Program
     static readonly (double[] Times, string Prefix)? _stageShots = Environment.GetEnvironmentVariable("ISLAND_STAGESHOT") is { } v && v.IndexOf(':') is > 0 and var cut
         ? (v[..cut].Split(',').Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray(), v[(cut + 1)..]) : null;
 
+    /// <summary>Finds the island's screen and puts its window there. False while Windows reports no screen at all.</summary>
+    static bool Locate(out int pw, out int ph)
+    {
+        Screens.Refresh();
+        _screenAsked = Prefs.Screen;
+        var s = Screens.Pick(Prefs.Screen);
+        if (s != null) { _mon = s.Bounds; _scale = Shot.Scale ?? s.Scale; }
+        pw = (int)MathF.Round(LogicalW * _scale); ph = (int)MathF.Round(LogicalH * _scale);
+        if (s == null) return false;
+        _winX = _mon.Left + (_mon.Right - _mon.Left - pw) / 2;
+        _winY = _mon.Top;
+        SetWindowPos(_hwnd, HWND_TOPMOST, _winX, _winY, pw, ph, SWP_NOACTIVATE);
+        return true;
+    }
+
     static nint CreateOverlay(string title)
     {
         int ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
@@ -610,16 +662,28 @@ static class Program
         // Windows' own surfaces cover the whole screen too (Start, Search, the notification centre, Task View,
         // Alt+Tab): the island stays for those. It used to vanish every time the Start menu opened.
         if (ShellSurface(cls)) return false;
+        // (Windows doesn't say on which screen: with more than one, only what covers the island's counts)
+        bool many = Screens.All.Count > 1;
         if (SHQueryUserNotificationState(out int state) == 0 && state is 2 or 3 or 4)
-        { _lastFullscreenReason = $"quns={state}"; return true; }
+        {
+            _lastFullscreenReason = $"quns={state}";
+            if (!many || state == 4 /* presentation settings */) return true;
+            var top = GetAncestor(WindowFromPoint(new POINT { X = (_mon.Left + _mon.Right) / 2, Y = (_mon.Top + _mon.Bottom) / 2 }), 2 /* GA_ROOT */);
+            if (top != 0 && top != _hwnd && top != GetShellWindow() && !ShellSurface(ClassName(top)) && Covers(top, _mon)) return true;
+        }
         if (fg == 0 || fg == _hwnd || fg == GetShellWindow() || fg == GetDesktopWindow()) return false;
-        GetWindowRect(fg, out var r);
-        var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
-        GetMonitorInfoW(MonitorFromWindow(fg, 2), ref mi);
-        _lastFullscreenReason = $"fg={cls} rect={r.Left},{r.Top},{r.Right},{r.Bottom}";
-        return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top &&
-               r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+        _lastFullscreenReason = $"fg={cls}";
+        return Covers(fg, _mon);
     }
+
+    static bool Covers(nint window, RECT screen)
+    {
+        GetWindowRect(window, out var r);
+        return r.Left <= screen.Left && r.Top <= screen.Top && r.Right >= screen.Right && r.Bottom >= screen.Bottom;
+    }
+
+    [DllImport("user32")] static extern nint WindowFromPoint(POINT p);
+    [DllImport("user32")] static extern nint GetAncestor(nint window, uint which);
 
     /// <summary>A window that belongs to Windows itself, not to an app or a game.</summary>
     static bool ShellSurface(string cls) => cls is
@@ -643,8 +707,8 @@ static class Program
             case Tray.Command.Settings: _model.OpenPage("settings"); break;
             case Tray.Command.Startup:
                 Prefs.SetStart(Tray.StartsWithWindows ? StartMode.Manual : StartMode.Windows);
-                _model.ShowInfo(Tray.StartsWithWindows ? "Starts with Windows" : "Won't start with Windows",
-                    Tray.StartsWithWindows ? "I'll be here every time you log in" : "Open me from the Start menu when you want me");
+                _model.ShowInfo(Tray.StartsWithWindows ? T("Starts with Windows", "Inicia com o Windows") : T("Won't start with Windows", "Não inicia com o Windows"),
+                    Tray.StartsWithWindows ? T("I'll be here every time you log in", "Estarei aqui sempre que você entrar") : T("Open me from the Start menu when you want me", "Me abra pelo menu Iniciar quando quiser"));
                 break;
             case Tray.Command.Quit: PostQuitMessage(0); break;
         }
@@ -677,7 +741,12 @@ static class Program
                 _model.Click(_cursor);
                 return 0;
             case WM_RBUTTONUP:
-                _model.SetMode(Mode.Dormant);
+                _model.Dismiss();
+                return 0;
+            case WM_DISPLAYCHANGE when hwnd == _hwnd:
+            case WM_DPICHANGED when hwnd == _hwnd:
+                // (several come in a row while Windows rearranges the screens: once they stop)
+                _placeAt = Environment.TickCount64 + 300;
                 return 0;
             case WM_APP_SHOW when hwnd == _hwnd:
                 OnTray(Tray.Command.Agents);

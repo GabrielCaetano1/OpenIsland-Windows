@@ -4,7 +4,7 @@ using Island.Lab.Motion;
 namespace Island.Lab.Island;
 
 /// <summary>One page of the dashboard.</summary>
-public sealed record TabDef(string Id, string Name);
+public sealed record TabDef(string Id, string En, string InPt) { public string Name => T(En, InPt); }
 
 /// <summary>
 /// The dashboard's pages. (Which one is open is not saved: the settings.json of the full island, with its tabs, tasks
@@ -14,9 +14,9 @@ public sealed class TabBar
 {
     public static readonly TabDef[] All = 
     [
-        new("agents", "Agents"), new("music", "Music"), new("usage", "Usage"),
-        new("projects", "Projects"), new("servers", "Servers"), new("pocket", "Pocket"),
-        new("settings", "Settings"),   // (a gear, after the others)
+        new("agents", "Agents", "Agentes"), new("music", "Music", "Música"), new("usage", "Usage", "Uso"),
+        new("projects", "Projects", "Projetos"), new("servers", "Servers", "Servidores"), new("pocket", "Pocket", "Bolso"),
+        new("settings", "Settings", "Ajustes"),   // (a gear, after the others)
     ];
 
     /// <summary>A calm spring: about 1% overshoot, no visible bounce (rows gliding).</summary>

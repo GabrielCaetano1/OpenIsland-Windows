@@ -172,7 +172,7 @@ public sealed class IslandModel
         // Limits.Refresh(TimeSpan.FromMinutes(Mode == Mode.Full ? 2 : 10), Mode == Mode.Full ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(2));
         StepCheck();
         if (Mode == Mode.Dormant && !Hidden && !Welcoming && Updater.TakeNotice() is { } version)
-            ShowInfo($"OpenIsland {version} is ready", "It installs by itself the next time the island closes");
+            ShowInfo(Pt ? $"OpenIsland {version} está pronto" : $"OpenIsland {version} is ready", T("It installs by itself the next time the island closes", "Instala sozinho na próxima vez que a ilha fechar"));
         static int Level(float? u) => u >= 0.95f ? 2 : u >= 0.8f ? 1 : 0;
         int f = Level(Limits.FiveHour), w = Level(Limits.Week), fb = Level(Limits.Fable);
         if (f < _fiveWarned) _fiveWarned = f;
@@ -182,17 +182,17 @@ public sealed class IslandModel
         if (f > _fiveWarned)
         {
             _fiveWarned = f;
-            ShowInfo($"5-hour limit {Limits.FiveHour * 100:0}% used", Limits.FiveResets is { } t ? $"Resets at {t:HH:mm}" : "Pace yourself");
+            ShowInfo(Pt ? $"Limite de 5 horas: {Limits.FiveHour * 100:0}% usado" : $"5-hour limit {Limits.FiveHour * 100:0}% used", Limits.FiveResets is { } t ? $"{T("Resets at", "Renova às")} {t:HH:mm}" : T("Pace yourself", "Vá com calma"));
         }
         else if (w > _weekWarned)
         {
             _weekWarned = w;
-            ShowInfo($"Weekly limit {Limits.Week * 100:0}% used", Limits.WeekResets is { } t ? $"Resets {t:ddd HH:mm}" : "Pace yourself");
+            ShowInfo(Pt ? $"Limite da semana: {Limits.Week * 100:0}% usado" : $"Weekly limit {Limits.Week * 100:0}% used", Limits.WeekResets is { } t ? $"{T("Resets", "Renova")} {Day(t)} {t:HH:mm}" : T("Pace yourself", "Vá com calma"));
         }
         else if (fb > _fableWarned)
         {
             _fableWarned = fb;
-            ShowInfo($"Fable limit {Limits.Fable * 100:0}% used", Limits.FableResets is { } t ? $"Resets {t:ddd HH:mm}" : "Pace yourself");
+            ShowInfo(Pt ? $"Limite do Fable: {Limits.Fable * 100:0}% usado" : $"Fable limit {Limits.Fable * 100:0}% used", Limits.FableResets is { } t ? $"{T("Resets", "Renova")} {Day(t)} {t:HH:mm}" : T("Pace yourself", "Vá com calma"));
         }
     }
     /// <summary>Text box receiving the keyboard (the island takes focus while you type).</summary>
@@ -245,13 +245,14 @@ public sealed class IslandModel
 
     /// <summary>The Claude Code session a "needs you" / "done" banner is about.</summary>
     public Agent? AlertAgent;
+    bool _alertNeeds;
 
     /// <summary>Banner about one of your Claude Code sessions — only while you're not already looking at the island.</summary>
     public void AgentAlert(Agent a, string title, string text)
     {
         bool quiet = Mode == Mode.Dormant || Mode == Mode.Alert && Alert is AlertKind.Agent or AlertKind.Info or AlertKind.Welcome;
         if (!quiet || Welcoming) return;
-        InfoTitle = title; InfoText = text; AlertAgent = a;
+        InfoTitle = title; InfoText = text; AlertAgent = a; _alertNeeds = a.Status == AgentStatus.NeedsYou;
         ShowAlert(AlertKind.Agent);
     }
 
@@ -424,7 +425,7 @@ public sealed class IslandModel
         if (action == "forget")
         {
             Pocket.Forget(Dropped);
-            RowNote = ("Forgotten", Clock); _rowCloseAt = Clock + 1.0f;
+            RowNote = (T("Forgotten", "Esquecido"), Clock); _rowCloseAt = Clock + 1.0f;
             return;
         }
         if (Pocket.Run(this, Dropped, action) is { } note) { RowNote = (note, Clock); _rowCloseAt = Clock + 1.25f; }
@@ -486,7 +487,24 @@ public sealed class IslandModel
         Film.Play(OrbFilm.Clip.Greet, hold: 0.7f);   // he lands in the hello's first pose, settles in his seat, and then it begins: nothing to cut between
     }
 
-    bool WillRetract(Mode m) => !Welcoming && RetractMode && Prefs.Fold && WindowAtTop && !Hovered && m == Mode.Dormant;
+    bool WillRetract(Mode m) => !Welcoming && RetractMode && Prefs.Fold && WindowAtTop && !Hovered && m == Mode.Dormant && !Holding;
+
+    /// <summary>An agent waits for you: the island stays out, in orange, until you answer (or put it away with a right click).</summary>
+    bool Holding => Prefs.Keep && Team.Waiting;
+
+    /// <summary>"Not now": a right click closes what is open and, on an alert or the pill, lets it fold until the next request.</summary>
+    public void Dismiss()
+    {
+        if (Mode is Mode.Dormant or Mode.Alert) Team.Snooze();
+        SetMode(Mode.Dormant);
+    }
+
+    /// <summary>The sound of an agent's news, if you turned it on (never over a game or a film in full screen).</summary>
+    public void Chime(bool needs)
+    {
+        if (!Prefs.Sound || Hidden || Showcase.On) return;
+        if (needs) Sounds.NeedsYou(); else Sounds.Done();
+    }
 
     public void ShowAlert(AlertKind kind)
     {
@@ -539,6 +557,7 @@ public sealed class IslandModel
         var (glow, a) = m switch
         {
             Mode.Alert when Alert == AlertKind.Drop => (0x4FA8E8u, 0.5f),
+            Mode.Alert when Alert == AlertKind.Agent && _alertNeeds => (0xFF9F0Au, 0.42f),
             Mode.Alert => (Prefs.Accent, 0.32f),
             Mode.Full => (Prefs.Glow, 0.22f),
             Mode.Agents => (Prefs.Glow, 0.2f),
@@ -592,9 +611,12 @@ public sealed class IslandModel
             float ttl = Alert switch
             {
                 AlertKind.Welcome => 6f, AlertKind.Info => 3.2f, AlertKind.File => 6.5f, AlertKind.Drop => 600f,
-                AlertKind.Agent => AlertAgent?.Status == AgentStatus.NeedsYou ? 8f : 4.5f,
+                // (what needs you stays long enough to be read from across the room; then the orange pill goes on waiting)
+                AlertKind.Agent => AlertAgent?.Status == AgentStatus.NeedsYou ? Prefs.Keep ? 20f : 8f : 4.5f,
                 _ => 9f,
             };
+            // (answered somewhere else: the notice has nothing left to say)
+            if (Alert == AlertKind.Agent && _alertNeeds && AlertAgent?.Status != AgentStatus.NeedsYou) _alertTime = MathF.Max(_alertTime, ttl - 0.6f);
             if (_alertTime > ttl) { bool card = Alert == AlertKind.File; SetMode(_beforeAlert == Mode.Alert ? Mode.Dormant : _beforeAlert); _mustLeave = card && Mode == Mode.Dormant; }
         }
 
@@ -676,7 +698,7 @@ public sealed class IslandModel
 
         foreach (var sp in _springs ??= [W, H, R, Press, HoverGrow, GlowR, GlowG, GlowB, GlowA, Visibility, TopY, Retract, TabFade, TabPillX, TabPillW]) sp.Step(dt);
         // The team colours the glow: orange when an agent needs you, the focused agent's status colour in the widget.
-        if (Mode == Mode.Dormant && !Retracted) SetGlow(Team.AnyNeeds ? 0xFF9F0Au : 0xFFFFFFu, Team.AnyNeeds ? 0.3f : 0f);
+        if (Mode == Mode.Dormant) SetGlow(Team.AnyNeeds ? 0xFF9F0Au : 0xFFFFFFu, !Team.AnyNeeds ? 0f : Holding ? 0.5f : 0.3f);   // (folded, the line itself turns orange)
         // waiting for a file the light under the island breathes; once he has it, it turns green
         else if (Mode == Mode.Alert && Alert == AlertKind.Drop) SetGlow(0x4FA8E8u, 0.46f + 0.14f * (float)Math.Sin(Clock * 3.4f));
         else if (Mode == Mode.Alert && Alert == AlertKind.File && DroppedShownAt > 0) SetGlow(RowNote != null || Dropped.Count > 0 ? 0x30D158u : Prefs.Accent, 0.3f);
@@ -778,29 +800,32 @@ public sealed class IslandModel
                 break;
             case "music" when parts[1] == "open":
                 TabBar.Open("spotify:");
-                ShowToast("Opening Spotify");
+                ShowToast(T("Opening Spotify", "Abrindo o Spotify"));
                 break;
             case "music":
                 Music.Press(this, parts[1]);
                 break;
             case "proj" when int.TryParse(parts[2], out int pi) && pi < Tabs.Projects.Count:
-                if (Showcase.On) ShowToast("Showcase mode: nothing opens");
-                else if (parts[1] == "editor") { Shell.OpenInEditor(Tabs.Projects[pi]); ShowToast($"Opening in {Shell.EditorName}"); }
-                else { Shell.OpenFolder(Tabs.Projects[pi]); ShowToast("Opened the folder"); }
+                if (Showcase.On) ShowToast(T("Showcase mode: nothing opens", "Modo de demonstração: nada abre"));
+                else if (parts[1] == "editor") { Shell.OpenInEditor(Tabs.Projects[pi]); ShowToast(Pt ? $"Abrindo no {Shell.EditorName}" : $"Opening in {Shell.EditorName}"); }
+                else { Shell.OpenFolder(Tabs.Projects[pi]); ShowToast(T("Opened the folder", "Pasta aberta")); }
                 break;
             case "srv" when int.TryParse(parts[2], out int port) && Servers.List.FirstOrDefault(s => s.Port == port) is { } server:
                 if (parts[1] == "stop") Servers.StopServer(this, server);
                 else if (!server.Web) break;
-                else if (Showcase.On) ShowToast("Showcase mode: nothing opens");
-                else { TabBar.Open($"http://localhost:{port}"); ShowToast($"Opening localhost:{port}"); }
+                else if (Showcase.On) ShowToast(T("Showcase mode: nothing opens", "Modo de demonstração: nada abre"));
+                else { TabBar.Open($"http://localhost:{port}"); ShowToast($"{T("Opening", "Abrindo")} localhost:{port}"); }
                 break;
             case "set" when parts.Length > 2 && int.TryParse(parts[2], out int choice):
                 if (parts[1] == "approve") ShowToast(Platform.Approvals.Switch(choice == 1));
                 else Prefs.Set(parts[1], choice);
                 break;
+            case "part" when parts.Length > 1 && int.TryParse(parts[1], out int part):
+                SettingsUi.Open(part);
+                break;
             case "limits":
                 Limits.Refresh(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
-                ShowCheck("Checking your limits...", () => Limits.Probing ? null : Limits.Error is { } err ? (err, false) : ("Limits updated", true));
+                ShowCheck(T("Checking your limits...", "Consultando seus limites..."), () => Limits.Probing ? null : Limits.Error is { } err ? (err, false) : (T("Limits updated", "Limites atualizados"), true));
                 break;
             case "bloub":
                 // Clicking Bloub takes you to your team of agents.
@@ -820,7 +845,7 @@ public sealed class IslandModel
                 return true;
             case "pk" when p.Length > 1:
             {
-                if (p[1] == "clear") { Pocket.Clear(); ShowToast("Pocket emptied"); Bloub.React(Mascot.BloubState.Idle, Clock, 0.95, Mascot.BloubExpressionId.Bof); return true; }
+                if (p[1] == "clear") { Pocket.Clear(); ShowToast(T("Pocket emptied", "Bolso esvaziado")); Bloub.React(Mascot.BloubState.Idle, Clock, 0.95, Mascot.BloubExpressionId.Bof); return true; }
                 if (p[1] == "do" && p.Length > 2)
                 {
                     if (Pocket.Current is { } cur)
@@ -834,9 +859,9 @@ public sealed class IslandModel
                 switch (p[1])
                 {
                     case "x": Pocket.Forget([it]); break;
-                    case "row" or "pre" when it.Missing: ShowToast("That one was moved or deleted"); break;
+                    case "row" or "pre" when it.Missing: ShowToast(T("That one was moved or deleted", "Esse foi movido ou apagado")); break;
                     // a click on the row opens it (a folder in Explorer, a link in the browser)
-                    case "row" or "pre": if (Pocket.Run(this, [it], "open") is { } opened) { ShowToast(opened == "Opening" ? "Opening " + it.Name : opened); if (opened == "Opening") Bloub.React(Mascot.BloubState.Comet, Clock, 1.6); } break;
+                    case "row" or "pre": if (Pocket.Run(this, [it], "open") is { } opened) { ShowToast(opened == Pocket.OpeningNote ? opened + " " + it.Name : opened); if (opened == Pocket.OpeningNote) Bloub.React(Mascot.BloubState.Comet, Clock, 1.6); } break;
                     case "a" when p.Length > 3:
                         if (Pocket.Run(this, [it], p[3]) is { } note) { ShowToast(note); Bloub.React(Mascot.BloubState.Wink, Clock, 1.2, Mascot.BloubExpressionId.Heureux); }
                         break;

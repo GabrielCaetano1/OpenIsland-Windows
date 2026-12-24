@@ -55,6 +55,10 @@ public sealed class Agent
     public string? LastError;
     /// <summary>What to do about <see cref="LastError"/>, when we know.</summary>
     public string? ErrorHelp;
+    /// <summary>The program it belongs to when that is not Claude Code ("OpenCode", "Antigravity"): it can be watched, not asked.</summary>
+    public string? Source;
+    /// <summary>You put its alert away without answering: it no longer holds the pill open (the line stays orange).</summary>
+    public bool Snoozed;
     /// <summary>The conversation this one is in the Claude app ("local_…"), when it runs there.</summary>
     public string? AppSession;
 
@@ -101,21 +105,21 @@ public sealed class Agent
 
     public string StatusText => Status switch
     {
-        AgentStatus.Working => "working…",
-        AgentStatus.NeedsYou => "needs you",
-        AgentStatus.Done => "done",
-        AgentStatus.Ended => "stopped",
-        _ => "idle",
+        AgentStatus.Working => T("working…", "trabalhando…"),
+        AgentStatus.NeedsYou => T("needs you", "esperando você"),
+        AgentStatus.Done => T("done", "terminou"),
+        AgentStatus.Ended => T("stopped", "parou"),
+        _ => T("idle", "parado"),
     };
 
     /// <summary>One line about what it is doing right now.</summary>
     public string Activity => Status switch
     {
-        AgentStatus.NeedsYou when Ask != null => "Wants to " + Ask.Summary,
-        AgentStatus.NeedsYou => "Waiting for you" + (WaitingFor is { Length: > 0 } w && w != "dialog open" ? $" · {w}" : ""),
-        AgentStatus.Working => Data.Log.Count > 0 ? Data.Log[^1] : "Thinking…",
-        AgentStatus.Ended => LastError ?? "The agent stopped",
-        _ => Title ?? Prompt ?? "Waiting for a prompt",
+        AgentStatus.NeedsYou when Ask != null => T("Wants to ", "Quer ") + Ask.Summary,
+        AgentStatus.NeedsYou => T("Waiting for you", "Esperando você") + (WaitingFor is { Length: > 0 } w && w != "dialog open" ? $" · {w}" : ""),
+        AgentStatus.Working => Data.Log.Count > 0 ? Data.Log[^1] : T("Thinking…", "Pensando…"),
+        AgentStatus.Ended => LastError ?? T("The agent stopped", "O agente parou"),
+        _ => Title ?? Prompt ?? T("Waiting for a prompt", "Esperando uma mensagem"),
     };
 }
 
@@ -145,7 +149,7 @@ public sealed partial class AgentTeam
     public readonly Spring Scroll = new(0, new SpringSpec(0.3f, 1f), 0.1f);
     float _scrollMax;
 
-    public readonly TextField Message = new("Message…");
+    public readonly TextField Message = new("…");
     /// <summary>A file hangs over the open console: "drop to attach".</summary>
     public bool DropHover;
     float _dropT;
@@ -157,7 +161,7 @@ public sealed partial class AgentTeam
     public void GiveTo(IslandModel m, List<string> paths)
     {
         if (paths.Count == 0) return;
-        if (!Live.Any()) { m.ShowToast("No Claude session open"); return; }
+        if (!Live.Any(a => a.Source == null)) { m.ShowToast(T("No Claude session open", "Nenhuma sessão do Claude aberta")); return; }
         m.OpenTeam();
         m.FocusField(null);
         Giving.Clear();
@@ -171,7 +175,7 @@ public sealed partial class AgentTeam
     public void Attach(IslandModel m, string[] files)
     {
         if (files.Length == 0) return;
-        if (View == TeamView.Focus && Selected is { } a)
+        if (View == TeamView.Focus && Selected is { Source: null } a)
         {
             if (Message.Text.Length > 0 && !Message.Text.EndsWith(' ')) Message.Insert(" ");
             Message.Insert(string.Join(" ", files.Select(f => $"\"{f}\"")) + " ");
@@ -183,21 +187,27 @@ public sealed partial class AgentTeam
 
     readonly Random _rng = new();
     readonly ClaudeSessions _sessions = new();
+    readonly OtherAgents _others = new();
+    readonly List<SessionInfo> _snap = new();
     double _now;
     bool _greeted, _first = true;
 
     public int CountOf(AgentStatus s) => Live.Count(a => a.Status == s);
     public bool AnyNeeds => Live.Any(a => a.Status == AgentStatus.NeedsYou);
+    /// <summary>An agent waits for you, and you have not put its alert away.</summary>
+    public bool Waiting => Live.Any(a => a.Status == AgentStatus.NeedsYou && !a.Snoozed);
+    /// <summary>"Not now": what waits for you stops holding the pill open.</summary>
+    public void Snooze() { foreach (var a in Agents) if (a.Status == AgentStatus.NeedsYou) a.Snoozed = true; }
 
     public string Summary
     {
         get
         {
-            if (Count == 0) return "no agents";
+            if (Count == 0) return T("no agents", "sem agentes");
             int n = CountOf(AgentStatus.NeedsYou), w = CountOf(AgentStatus.Working), d = CountOf(AgentStatus.Done);
-            if (n > 0) return n == 1 ? "1 needs you" : $"{n} need you";
-            if (w > 0) return $"{w} working";
-            return d > 0 ? $"{d} done" : Count == 1 ? "1 agent" : $"{Count} agents";
+            if (n > 0) return Pt ? $"{n} esperando" : n == 1 ? "1 needs you" : $"{n} need you";
+            if (w > 0) return Pt ? w == 1 ? "1 ativo" : $"{w} ativos" : $"{w} working";
+            return d > 0 ? Pt ? d == 1 ? "1 pronto" : $"{d} prontos" : $"{d} done" : Count == 1 ? T("1 agent", "1 agente") : $"{Count} {T("agents", "agentes")}";
         }
     }
 
@@ -215,7 +225,9 @@ public sealed partial class AgentTeam
 
     void Sync(IslandModel m)
     {
-        var snap = _sessions.Snapshot;
+        // (Claude Code's conversations first; the other programs' take the places that are left)
+        var snap = _snap; snap.Clear();
+        snap.AddRange(_sessions.Snapshot); snap.AddRange(_others.Snapshot);
         var ids = _ids; ids.Clear();
         var waiting = Approvals.Waiting();
         int room = MaxShown;
@@ -234,7 +246,7 @@ public sealed partial class AgentTeam
                 if (!_first) Event(a, BloubState.Swirl, BloubExpressionId.Excite, 1.2); // a new session pops in
             }
             a.Pid = s.Pid; a.Cwd = s.Cwd; a.Title = s.Title; a.Prompt = s.Prompt; a.WaitingFor = s.WaitingFor;
-            a.Name = Safe.Plain(s.Name); a.StartedAt = s.StartedAt; a.AppSession = s.AppSession;
+            a.Name = Safe.Plain(s.Name); a.StartedAt = s.StartedAt; a.AppSession = s.AppSession; a.Source = s.Source;
             if (s.Data.LogVersion != a.SeenLogVersion)
             {
                 if (a.SeenLogVersion >= 0 && s.Data.LogVersion > a.SeenLogVersion) { a.LogScroll.Snap(1); a.LogScroll.To(0); }
@@ -368,7 +380,7 @@ public sealed partial class AgentTeam
         if (r.Exited && a.Status != AgentStatus.Ended)
         {
             var err = r.StdErr.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0);
-            a.LastError = err != null ? "Stopped: " + err : "The agent process ended";
+            a.LastError = err != null ? T("Stopped: ", "Parou: ") + err : T("The agent process ended", "O processo do agente terminou");
             a.Ask = null;
             Transition(m, a, AgentStatus.Ended);
         }
@@ -381,12 +393,12 @@ public sealed partial class AgentTeam
         (a.LastError, a.ErrorHelp) =
             // (first: an expired sign-in also makes other things fail, and says so after them)
             Has("authenticat") || Has("auth login") || Has("/login") || Has("invalid api key") ?
-                ("Claude's sign-in has expired", "The island uses the sign-in of the claude command. Run “claude auth login” in a terminal, then try again.")
+                (T("Claude's sign-in has expired", "O login do Claude expirou"), T("The island uses the sign-in of the claude command. Run “claude auth login” in a terminal, then try again.", "A ilha usa o login do comando claude. Rode “claude auth login” em um terminal e tente de novo."))
             : Has("prompt is too long") ?
-                ("This conversation is too long", "It no longer fits when it is copied to answer you here. Ask in the conversation itself.")
+                (T("This conversation is too long", "Esta conversa ficou longa demais"), T("It no longer fits when it is copied to answer you here. Ask in the conversation itself.", "Ela não cabe mais na cópia que responde aqui. Pergunte na própria conversa."))
             : Has("limit") && (Has("reached") || Has("hit your") || Has("reset")) ?
-                ("Your Claude limit is used up", said)
-            : ("It couldn't answer", said.Length > 0 ? said : null);
+                (T("Your Claude limit is used up", "Seu limite do Claude acabou"), said)
+            : (T("It couldn't answer", "Não conseguiu responder"), said.Length > 0 ? said : null);
         Diag.Log($"agent {a.Name} failed: {a.LastError}");
     }
 
@@ -394,7 +406,12 @@ public sealed partial class AgentTeam
     {
         ["Editing"] = "edit", ["Writing"] = "write", ["Reading"] = "read", ["Running"] = "run", ["Searching"] = "search",
         ["Finding"] = "find", ["Updating"] = "update", ["Using"] = "use", ["Asking"] = "ask", ["Publishing"] = "publish",
+        ["Editando"] = "editar", ["Escrevendo"] = "escrever", ["Lendo"] = "ler", ["Executando"] = "executar", ["Procurando"] = "procurar",
+        ["Localizando"] = "localizar", ["Pesquisando"] = "pesquisar", ["Atualizando"] = "atualizar", ["Usando"] = "usar", ["Fazendo"] = "fazer", ["Publicando"] = "publicar",
     };
+
+    /// <summary>What a command's summary starts with.</summary>
+    static string RunTag => T("run: ", "executar: ");
 
     /// <summary>"Wants to …" phrase for a permission request: "write notes.txt", "run: npm test".</summary>
     static string AskText(string tool, JsonElement input)
@@ -402,13 +419,13 @@ public sealed partial class AgentTeam
         if (tool is "Bash" or "PowerShell" && input.ValueKind == JsonValueKind.Object && input.TryGetProperty("command", out var cmd))
         {
             var c = (cmd.GetString() ?? "").Replace('\n', ' ').Trim();
-            return "run: " + (c.Length > 60 ? c[..59] + "…" : c);
+            return RunTag + (c.Length > 60 ? c[..59] + "…" : c);
         }
-        if (tool == "ExitPlanMode") return "start working on its plan";
+        if (tool == "ExitPlanMode") return T("start working on its plan", "começar a executar o plano");
         var d = ClaudeSessions.Describe(tool, input);
         int sp = d.IndexOf(' ');
         if (sp > 0 && Verbs.TryGetValue(d[..sp], out var v)) return v + d[sp..];
-        return $"use {tool}: {Lower(d)}";
+        return $"{T("use", "usar")} {tool}: {Lower(d)}";
     }
 
     /// <summary>
@@ -435,13 +452,13 @@ public sealed partial class AgentTeam
                 case "Bash" or "PowerShell": Part("command"); break;
                 case "ExitPlanMode": Part("plan"); break;
                 case "Write": Part("file_path"); Part("content", "with:\n"); break;
-                case "Edit": Part("file_path"); Part("old_string", "replace:\n"); Part("new_string", "by:\n"); break;
+                case "Edit": Part("file_path"); Part("old_string", T("replace:\n", "trocar:\n")); Part("new_string", T("by:\n", "por:\n")); break;
             }
             foreach (var f in input.EnumerateObject())
                 if (!shown.Contains(f.Name) && !(known && f.Value.ValueKind is JsonValueKind.False or JsonValueKind.Null))
                     sb.Append(f.Name).Append(": ").Append(f.Value.ValueKind == JsonValueKind.String ? f.Value.GetString() : f.Value.GetRawText()).Append('\n');
         }
-        if (!string.IsNullOrEmpty(cwd)) sb.Append("in: ").Append(cwd);
+        if (!string.IsNullOrEmpty(cwd)) sb.Append(T("in: ", "em: ")).Append(cwd);
         return Safe.Plain(sb.ToString().Trim(), lines: true);
     }
 
@@ -474,7 +491,7 @@ public sealed partial class AgentTeam
     {
         var prev = a.Status;
         if (!_first) Diag.Log($"agent {a.Name}: {prev} -> {next} (busy {(DateTime.UtcNow - a.BusySince).TotalSeconds:0}s)");
-        a.Status = next;
+        a.Status = next; a.Snoozed = false;
         if (_first) return;
         switch (next)
         {
@@ -486,14 +503,20 @@ public sealed partial class AgentTeam
                 Event(a, BloubState.Wide, BloubExpressionId.Surpris, 1.6);
                 m.Bloub.React(BloubState.Wide, _now, 1.2, BloubExpressionId.Surpris);
                 if (!(m.Mode == Mode.Agents && Selected == a && View == TeamView.Focus))
-                    m.AgentAlert(a, $"{a.Name} needs you", a.Activity);
+                {
+                    m.AgentAlert(a, NeedsTitle(a), a.Activity);
+                    m.Chime(needs: true);
+                }
                 break;
             case AgentStatus.Done:
                 a.DoneAt = DateTime.UtcNow;
                 Event(a, BloubState.Wink, BloubExpressionId.Hilare, 1.8);
                 m.Bloub.React(BloubState.Wink, _now, 1.4, BloubExpressionId.Heureux);
                 if ((DateTime.UtcNow - a.BusySince).TotalSeconds > (a.Island ? 3 : 8) && !(m.Mode == Mode.Agents && Selected == a && View == TeamView.Focus))
-                    m.Celebrate(a, $"{a.Name} is done", DoneLine(a));
+                {
+                    m.Celebrate(a, DoneTitle(a), DoneLine(a));
+                    m.Chime(needs: false);
+                }
                 break;
             case AgentStatus.Ended:
                 Event(a, BloubState.Sleep, BloubExpressionId.Somnolent, 2);
@@ -502,20 +525,27 @@ public sealed partial class AgentTeam
     }
 
     static string DoneLine(Agent a) =>
-        (a.Data.LastReply?.Split('\n').Select(l => l.Trim().Trim('*', '#', ' ')).FirstOrDefault(l => l.Length > 0) ?? a.Title ?? "Finished — ready for you");
+        (a.Data.LastReply?.Split('\n').Select(l => l.Trim().Trim('*', '#', ' ')).FirstOrDefault(l => l.Length > 0) ?? a.Title ?? T("Finished — ready for you", "Terminou e está pronto para você"));
+
+    /// <summary>Dev (demo word "status"): the session reports something else, with everything that follows from it.</summary>
+    public void DemoStatus(IslandModel m, Agent a, string status) =>
+        Transition(m, a, status switch { "waiting" => AgentStatus.NeedsYou, "busy" => AgentStatus.Working, "done" => AgentStatus.Done, _ => AgentStatus.Idle });
+
+    public static string NeedsTitle(Agent a) => Pt ? $"{a.Name} precisa de você" : $"{a.Name} needs you";
+    public static string DoneTitle(Agent a) => Pt ? $"{a.Name} terminou" : $"{a.Name} is done";
 
     /// <summary>As if the first session had just finished, through the same queue a real one goes through (demo word "finish").</summary>
     public void FinishDemo(IslandModel m)
     {
         var a = Live.FirstOrDefault();
-        if (a != null) m.Celebrate(a, $"{a.Name} is done", DoneLine(a));
+        if (a != null) m.Celebrate(a, DoneTitle(a), DoneLine(a));
     }
 
     /// <summary>Plays "done" for the first session (dev: <c>ISLAND_DEMO=done</c>): he goes out to your pointer and says it.</summary>
     public void DoneDemo(IslandModel m)
     {
         var a = Live.FirstOrDefault();
-        m.ShowDone(a, a != null ? $"{a.Name} is done" : "Claude is done", a != null ? DoneLine(a) : "Finished, ready for you");
+        m.ShowDone(a, a != null ? DoneTitle(a) : T("Claude is done", "O Claude terminou"), a != null ? DoneLine(a) : T("Finished, ready for you", "Terminou e está pronto para você"));
     }
 
     static uint Hash(string s) { uint h = 2166136261; foreach (char c in s) h = (h ^ c) * 16777619; return h; }
@@ -569,7 +599,7 @@ public sealed partial class AgentTeam
         }
         catch (Exception ex)
         {
-            a.LastError = "Couldn't start claude: " + ex.Message;
+            a.LastError = T("Couldn't start claude: ", "Não consegui abrir o claude: ") + ex.Message;
             a.Status = AgentStatus.Ended;
         }
         Event(a, BloubState.Egg, BloubExpressionId.Excite, 1.3); // hatches
@@ -580,13 +610,13 @@ public sealed partial class AgentTeam
     void Send(IslandModel m, Agent a, string text)
     {
         text = text.Trim();
-        if (text.Length == 0) return;
+        if (text.Length == 0 || a.Source != null) return;   // (another program's conversation can't be asked from here)
         if (!a.Island)
         {
             // A terminal session can't be typed into from here: ask a read-only copy of it instead.
             var copy = Launch(m, a.Cwd, text, "plan", a.SessionId, a.Name);
             (copy.AppSession, copy.Pid) = (a.AppSession, a.Pid);   // (his avatar leads back to the conversation you asked about)
-            m.ShowToast($"Asking a copy of {a.Name} — the original keeps working");
+            m.ShowToast(Pt ? $"Perguntando a uma cópia de {a.Name}; a original continua" : $"Asking a copy of {a.Name} — the original keeps working");
             return;
         }
         if (a.Runner == null || a.Runner.Exited)
@@ -664,7 +694,7 @@ public sealed partial class AgentTeam
                 _sheet = false;
                 return true;
             case "copy" when sel != null && int.TryParse(p[1], out int ci) && ci < sel.Data.Feed.Count:
-                if (Shell.SetClipboard(m.Hwnd, sel.Data.Feed[ci].Text)) m.ShowToast("Copied");
+                if (Shell.SetClipboard(m.Hwnd, sel.Data.Feed[ci].Text)) m.ShowToast(T("Copied", "Copiado"));
                 return true;
             case "ans" when sel?.Ask != null && (sel.Runner != null || sel.Held != null || Showcase.On):
             {
@@ -674,7 +704,7 @@ public sealed partial class AgentTeam
                 if (p[1] == "skip" || qs.Length == 0)
                 {
                     inTime = Answer(sel, false, "The user skipped this question; continue with your best judgement.");
-                    sel.Data.AddLog("Skipped the question");
+                    sel.Data.AddLog(T("Skipped the question", "Pulou a pergunta"));
                 }
                 else
                 {
@@ -686,7 +716,7 @@ public sealed partial class AgentTeam
                     input["answers"] = sel.AskAnswers.DeepClone();
                     inTime = Answer(sel, true, input: input);
                 }
-                if (!inTime) m.ShowToast("Already answered in Claude");
+                if (!inTime) m.ShowToast(T("Already answered in Claude", "Já respondido no Claude"));
                 sel.Ask = null;
                 Transition(m, sel, AgentStatus.Working);
                 Event(sel, BloubState.Wink, BloubExpressionId.Heureux, 1.2);
@@ -696,9 +726,9 @@ public sealed partial class AgentTeam
             {
                 if (p.Length < 3 || p[2] != sel.Ask.RequestId) return true;   // (another request took its place under your click)
                 bool allow = p[1] == "allow";
-                if (!Answer(sel, allow)) m.ShowToast("Already answered in Claude");
+                if (!Answer(sel, allow)) m.ShowToast(T("Already answered in Claude", "Já respondido no Claude"));
                 if (!allow && sel.Ask.Input is JsonObject had && Text(had, "file_path") is { } denied) sel.Data.Unchange(denied);
-                sel.Data.AddLog((allow ? "Allowed: " : "Denied: ") + sel.Ask.Summary);
+                sel.Data.AddLog((allow ? T("Allowed: ", "Permitido: ") : T("Denied: ", "Negado: ")) + sel.Ask.Summary);
                 sel.Ask = null;
                 Transition(m, sel, AgentStatus.Working);
                 if (allow) Event(sel, BloubState.Wink, BloubExpressionId.Heureux, 1.2);
@@ -706,8 +736,8 @@ public sealed partial class AgentTeam
                 return true;
             }
             case "file" when sel != null && int.TryParse(p[1], out int fi) && fi < sel.Data.Changes.Count:
-                if (!Shell.OpenFile(sel.Data.Changes[fi].Path, sel.Cwd)) m.ShowToast("That file isn't on this PC");
-                else m.ShowToast($"Opening {Path.GetFileName(sel.Data.Changes[fi].Path)} in {Shell.EditorName}");
+                if (!Shell.OpenFile(sel.Data.Changes[fi].Path, sel.Cwd)) m.ShowToast(T("That file isn't on this PC", "Esse arquivo não está neste PC"));
+                else m.ShowToast(Pt ? $"Abrindo {Path.GetFileName(sel.Data.Changes[fi].Path)} no {Shell.EditorName}" : $"Opening {Path.GetFileName(sel.Data.Changes[fi].Path)} in {Shell.EditorName}");
                 return true;
             case "act" when sel != null:
                 Action(m, sel, p[1]);
@@ -723,13 +753,13 @@ public sealed partial class AgentTeam
                 {
                     t.Grow.Snap(0.86f); t.Grow.To(1, SpringSpec.Bounce);
                     if (m.Mode == Mode.Agents) Focus(t); else m.OpenTeam(t); // from the dashboard: open its console
-                    if (Giving.Count > 0)
+                    if (Giving.Count > 0 && t.Source == null)
                     {
                         // the file from the Pocket is for this one: it goes into your message to it
                         var files = Giving.ToArray();
                         Giving.Clear();
                         Attach(m, files);
-                        m.ShowToast($"Given to {t.Name}: say what to do with it");
+                        m.ShowToast(Pt ? $"Entregue a {t.Name}: diga o que fazer" : $"Given to {t.Name}: say what to do with it");
                     }
                 }
                 return true;
@@ -742,11 +772,11 @@ public sealed partial class AgentTeam
         switch (what)
         {
             case "copy":
-                if (a.Data.LastReply is { } reply && Shell.SetClipboard(m.Hwnd, reply)) m.ShowToast("Copied its last reply");
-                else m.ShowToast("Nothing to copy yet");
+                if (a.Data.LastReply is { } reply && Shell.SetClipboard(m.Hwnd, reply)) m.ShowToast(T("Copied its last reply", "Última resposta copiada"));
+                else m.ShowToast(T("Nothing to copy yet", "Ainda não há o que copiar"));
                 break;
-            case "folder": Shell.OpenFolder(a.Cwd); m.ShowToast("Opened the folder"); break;
-            case "editor": Shell.OpenInEditor(a.Cwd); m.ShowToast($"Opening in {Shell.EditorName}"); break;
+            case "folder": Shell.OpenFolder(a.Cwd); m.ShowToast(T("Opened the folder", "Pasta aberta")); break;
+            case "editor": Shell.OpenInEditor(a.Cwd); m.ShowToast(Pt ? $"Abrindo no {Shell.EditorName}" : $"Opening in {Shell.EditorName}"); break;
             case "window":
             {
                 GoTo(m, a);
@@ -754,21 +784,21 @@ public sealed partial class AgentTeam
             }
             case "stop":
                 a.Runner?.Interrupt();
-                m.ShowToast("Stopping the current step");
+                m.ShowToast(T("Stopping the current step", "Parando a etapa atual"));
                 Event(a, BloubState.Idle, BloubExpressionId.Confus, 1.2);
                 break;
             case "terminal":
-                if (a.SessionId.StartsWith("island-")) { m.ShowToast("It hasn't started a session yet"); break; }
+                if (a.SessionId.StartsWith("island-")) { m.ShowToast(T("It hasn't started a session yet", "Ainda não começou uma sessão")); break; }
                 a.Runner?.Kill();
                 Shell.ResumeInTerminal(a.Cwd, a.SessionId);
-                m.ShowToast("Continuing in a terminal window");
+                m.ShowToast(T("Continuing in a terminal window", "Continuando em uma janela de terminal"));
                 a.Gone = true;
                 SetView(TeamView.Grid);
                 break;
             case "close":
                 a.Runner?.Kill();
                 a.Gone = true;
-                m.ShowToast($"{a.Name} said bye");
+                m.ShowToast(Pt ? $"{a.Name} se despediu" : $"{a.Name} said bye");
                 SetView(TeamView.Grid);
                 break;
             case "restart":
@@ -778,7 +808,7 @@ public sealed partial class AgentTeam
                     a.Runner?.Dispose(); a.Runner = null;
                     Send(m, a, again);
                 }
-                else Send(m, a, "Continue where you left off.");
+                else Send(m, a, T("Continue where you left off.", "Continue de onde parou."));
                 break;
         }
     }
@@ -786,10 +816,10 @@ public sealed partial class AgentTeam
     /// <summary>Goes to the conversation: in the Claude app when it runs there, otherwise the window of its terminal.</summary>
     static void GoTo(IslandModel m, Agent a)
     {
-        if (Showcase.On) { m.ShowToast("Showcase mode: nothing opens"); return; }
+        if (Showcase.On) { m.ShowToast(T("Showcase mode: nothing opens", "Modo de demonstração: nada abre")); return; }
         bool ok = a.AppSession is { } id ? Terminal.OpenInClaude(id, a.Pid) : a.Pid != 0 && Terminal.Focus(a.Pid);
         Diag.Log($"go to {a.Name}: {(a.AppSession != null ? "app" : "terminal")} ok={ok}");
-        if (ok) m.StepAside(); else m.ShowToast("Couldn't find its window");
+        if (ok) m.StepAside(); else m.ShowToast(T("Couldn't find its window", "Não encontrei a janela"));
     }
 
     // ================================================================ layout + per-frame update
@@ -827,7 +857,7 @@ public sealed partial class AgentTeam
         if (Giving.Count > 0 && (!widget || View != TeamView.Grid)) Giving.Clear();
         _dropT += ((DropHover ? 1 : 0) - _dropT) * MathF.Min(1, dt * 14);
         if (MathF.Abs((DropHover ? 1 : 0) - _dropT) < 0.006f) _dropT = DropHover ? 1 : 0;   // (it arrives: no creeping by amounts too small to redraw)
-        Message.Placeholder = Selected == null ? "Message…" : Selected.Island ? $"Message {Selected.Name}…" : "Ask a question (it can't change files)…";
+        Message.Placeholder = Selected == null ? "…" : Selected.Island ? Pt ? $"Mensagem para {Selected.Name}…" : $"Message {Selected.Name}…" : T("Ask a question (it can't change files)…", "Faça uma pergunta (não altera arquivos)…");
 
         var live = _liveNow; live.Clear();
         foreach (var a in Agents) if (!a.Gone) live.Add(a);
@@ -1103,15 +1133,15 @@ public sealed partial class AgentTeam
         // Header: Bloub (the manager) at the left, title + status, buttons on the right.
         m.Hit("bloub", x0 + 6, y0 + 4, 40, 40);
         bool giving = View == TeamView.Grid && Giving.Count > 0;
-        string title = giving ? "Give it to…" : View switch
+        string title = giving ? T("Give it to…", "Entregar para…") : View switch
         {
             TeamView.Focus when sel != null => sel.Name,
-            _ => "Claude Code",
+            _ => live.Any(a => a.Source != null) ? T("Agents", "Agentes") : "Claude Code",
         };
         float maxTitle = w - HeadX - 22 - 170;
         bool plain = View == TeamView.Grid;   // (the stage writes its own top line)
         if (plain) c.Text(title, x0 + HeadX + 22, y0 + HeadY - 13, 14, WhiteA(0.92f * vf), FontWeight.SemiBold, 0, maxTitle);
-        string sub = giving ? Giving.Count == 1 ? Path.GetFileName(Giving[0].TrimEnd('\\', '/')) : $"{Giving.Count} files" : View switch
+        string sub = giving ? Giving.Count == 1 ? Path.GetFileName(Giving[0].TrimEnd('\\', '/')) : $"{Giving.Count} {T("files", "arquivos")}" : View switch
         {
             TeamView.Focus when sel != null => sel.StatusText,
             _ => Summary,
@@ -1145,9 +1175,9 @@ public sealed partial class AgentTeam
             float my = y0 + 48 + (h - 48 - inset) / 2, bob = (float)Math.Sin(m.Clock * 3.2f) * 3;
             c.Circle(x0 + w / 2, my - 26 + bob, 22, WithA(accent, 0.9f * k));
             c.Icon('\uE723', x0 + w / 2, my - 26 + bob, 17, WhiteA(k));
-            string to = sel != null ? $"Drop to attach it to your message to {sel.Name}" : "Drop to attach";
+            string to = sel != null ? Pt ? $"Solte para anexar à mensagem para {sel.Name}" : $"Drop to attach it to your message to {sel.Name}" : T("Drop to attach", "Solte para anexar");
             c.Text(to, x0 + w / 2, my + 12, 14, WhiteA(0.95f * k), FontWeight.SemiBold, 0.5f, w - 60);
-            c.Text("Its path goes into the message box", x0 + w / 2, my + 36, 12, WhiteA(0.5f * k), FontWeight.Regular, 0.5f);
+            c.Text(T("Its path goes into the message box", "O caminho vai para a caixa de mensagem"), x0 + w / 2, my + 36, 12, WhiteA(0.5f * k), FontWeight.Regular, 0.5f);
         }
     }
 
@@ -1155,22 +1185,22 @@ public sealed partial class AgentTeam
     {
         if (live.Count == 0)
         {
-            c.Text("No agents yet", x0 + w / 2, y0 + 118, 16, WhiteA(0.9f * vf), FontWeight.SemiBold, 0.5f);
-            c.Text("Start `claude` in a terminal and it shows up here", x0 + w / 2, y0 + 144, 12, WhiteA(0.45f * vf), FontWeight.Regular, 0.5f);
+            c.Text(T("No agents yet", "Nenhum agente ainda"), x0 + w / 2, y0 + 118, 16, WhiteA(0.9f * vf), FontWeight.SemiBold, 0.5f);
+            c.Text(T("Start `claude` in a terminal and it shows up here", "Abra o `claude` em um terminal e ele aparece aqui"), x0 + w / 2, y0 + 144, 12, WhiteA(0.45f * vf), FontWeight.Regular, 0.5f);
             return;
         }
         foreach (var a in live)
         {
             float rr = MathF.Max(a.R, 1) * 1.3f;
             bool hov = m.Hit($"ag:k{a.Key}", a.X - rr, a.Y - rr, rr * 2, rr * 2);
-            string tag = hov ? Giving.Count > 0 ? $"Give it to {a.Name}" : $"{a.Name} · {a.StatusText}" : a.Name;
+            string tag = hov ? Giving.Count > 0 && a.Source == null ? Pt ? $"Entregar para {a.Name}" : $"Give it to {a.Name}" : a.Source != null ? $"{a.Source} · {a.StatusText}" : $"{a.Name} · {a.StatusText}" : a.Name;
             float tw = MathF.Min(c.Measure(tag, 11.5f, FontWeight.SemiBold), 200) + 18;
             float ty = a.Y + rr - (hov ? 4 : 8);
             if (hov) c.Round(a.X - tw / 2, ty, tw, 22, 11, WithA(Rgba(0x1C1C1E), 0.96f));
             c.Text(tag, a.X - (tw - 18) / 2, ty + 3.5f, 11.5f, WhiteA((hov ? 0.92f : 0.6f) * vf), FontWeight.SemiBold, 0, 200);
         }
         if (Giving.Count > 0)
-            c.Text("Click the agent that should get it", x0 + w / 2, y0 + h - 25, 11.5f, WhiteA(0.5f * vf), FontWeight.Regular, 0.5f, w - 40);
+            c.Text(T("Click the agent that should get it", "Clique no agente que vai receber"), x0 + w / 2, y0 + h - 25, 11.5f, WhiteA(0.5f * vf), FontWeight.Regular, 0.5f, w - 40);
     }
 
     static char StepIcon(string? tool) => tool switch
@@ -1190,7 +1220,7 @@ public sealed partial class AgentTeam
         var feed = a.Data.Feed;
         if (feed.Count == 0)
         {
-            c.Text(a.Island ? "Starting up…" : "Nothing yet — its steps and replies show up here", x + w / 2, top + h / 2 - 10, 12.5f, WhiteA(0.4f * k), FontWeight.Regular, 0.5f, w);
+            c.Text(a.Island ? T("Starting up…", "Começando…") : T("Nothing yet — its steps and replies show up here", "Nada ainda. As etapas e respostas aparecem aqui"), x + w / 2, top + h / 2 - 10, 12.5f, WhiteA(0.4f * k), FontWeight.Regular, 0.5f, w);
             return 0;
         }
         // Long runs of steps fold into "N more steps" so replies stay readable.
@@ -1214,7 +1244,7 @@ public sealed partial class AgentTeam
             if (folded > 0)
             {
                 rh = 20; y -= rh; total += rh;
-                if (y < top + h && y + rh > top) c.Text($"+ {folded} earlier steps", x + 22, y + 2, 11, WhiteA(0.3f * k));
+                if (y < top + h && y + rh > top) c.Text($"+ {folded} {T("earlier steps", "etapas anteriores")}", x + 22, y + 2, 11, WhiteA(0.3f * k));
                 continue;
             }
             switch (it.Kind)
@@ -1241,7 +1271,7 @@ public sealed partial class AgentTeam
                     if (hov) c.Round(x - 6, y + 4, w + 12, rh - 6, 10, WhiteA(0.06f * k));
                     c.Round(x, y + 9, 3, th - 2, 1.5f, WithA(Rgba(a.Color), 0.9f * k));
                     c.Wrapped(text, x + 14, y + 8, w - 20, 12.5f, WhiteA(0.9f * k));
-                    if (hov) c.Text("Click to copy", x + w, y + 8, 10.5f, WhiteA(0.45f * k), FontWeight.SemiBold, 1);
+                    if (hov) c.Text(T("Click to copy", "Clique para copiar"), x + w, y + 8, 10.5f, WhiteA(0.45f * k), FontWeight.SemiBold, 1);
                     break;
                 }
                 default: // You
@@ -1282,7 +1312,7 @@ public sealed partial class AgentTeam
     float PlanPanel(Canvas c, Agent a, float x, float top, float w, float h, float k)
     {
         var todos = a.Data.Todos;
-        if (todos.Count == 0) { c.Text("No plan yet — it shows up when the agent writes a to-do list", x + w / 2, top + h / 2 - 10, 12, WhiteA(0.4f * k), FontWeight.Regular, 0.5f, w); return 0; }
+        if (todos.Count == 0) { c.Text(T("No plan yet — it shows up when the agent writes a to-do list", "Nenhum plano ainda. Ele aparece quando o agente escreve uma lista de tarefas"), x + w / 2, top + h / 2 - 10, 12, WhiteA(0.4f * k), FontWeight.Regular, 0.5f, w); return 0; }
         float y = top + 2 - Scroll; double t = _now;
         foreach (var td in todos)
         {
@@ -1373,6 +1403,7 @@ public sealed partial class AgentTeam
     public void Dispose()
     {
         _sessions.Dispose();
+        _others.Dispose();
         foreach (var a in Agents) a.Runner?.Dispose();
     }
 }

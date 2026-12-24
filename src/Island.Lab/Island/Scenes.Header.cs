@@ -33,9 +33,9 @@ public static partial class Scenes
         if (shown == 0)
         {
             c.Icon('\uE716', x0 + dl + 20, y0 + 32, 12, WhiteA(0.55f));
-            c.Text("Agents", x0 + dl + 33, y0 + 23, 12.5f, WhiteA(0.55f), FontWeight.SemiBold);
+            c.Text(T("Agents", "Agentes"), x0 + dl + 33, y0 + 23, 12.5f, WhiteA(0.55f), FontWeight.SemiBold);
         }
-        if (th) Tooltip(c, m.Team.Count == 0 ? "Your Claude agents" : m.Team.Summary, x0 + (dl + dr) / 2, y0 + 54);
+        if (th) Tooltip(c, m.Team.Count == 0 ? T("Your Claude agents", "Seus agentes do Claude") : m.Team.Summary, x0 + (dl + dr) / 2, y0 + 54);
 
         // ---- the pages, with a pill that glides to the open one
         float Width(TabDef d) => d.Id == "settings" ? 34 : c.Measure(d.Name, 13, FontWeight.SemiBold) + 24;
@@ -72,11 +72,11 @@ public static partial class Scenes
     static string Since(DateTime t)
     {
         var d = DateTime.Now - t;
-        if (d.TotalSeconds < 45) return "now";
-        if (d.TotalMinutes < 60) return $"{(int)d.TotalMinutes}m";
-        if (d.TotalHours < 24) return $"{(int)d.TotalHours}h";
-        return d.TotalDays < 7 ? $"{(int)d.TotalDays}d" : t.ToString("MMM d");
+        if (d.TotalSeconds < 45) return T("now", "agora");
+        if (d.TotalMinutes < 60) return $"{(int)d.TotalMinutes}{T("m", " min")}";
+        if (d.TotalHours < 24) return $"{(int)d.TotalHours}{T("h", " h")}";
+        return d.TotalDays < 7 ? $"{(int)d.TotalDays}{T("d", " d")}" : MonthDay(t);
     }
 
-    static string Bytes(double b) => b >= 1e9 ? $"{b / 1e9:0.0} GB" : b >= 1e6 ? $"{b / 1e6:0.0} MB" : b >= 1e3 ? $"{b / 1e3:0} KB" : $"{b:0} B";
+    static string Bytes(double b) => b >= 1e9 ? Dec($"{b / 1e9:0.0} GB") : b >= 1e6 ? Dec($"{b / 1e6:0.0} MB") : b >= 1e3 ? $"{b / 1e3:0} KB" : $"{b:0} B";
 }

@@ -46,8 +46,8 @@ public static partial class Scenes
     {
         if (m.Music.Now is not { } n)
         {
-            Empty(c, x, y, w, h, '\uEC4F', "Nothing playing", "Play something in Spotify, YouTube or any player and it shows up here");
-            if (Shell.HasSpotify) PillButton(c, m, "music:open", "Open Spotify", x + w / 2 - 62, y + h / 2 + 50, 124, 32, null);
+            Empty(c, x, y, w, h, '\uEC4F', T("Nothing playing", "Nada tocando"), T("Play something in Spotify, YouTube or any player and it shows up here", "Toque algo no Spotify, no YouTube ou em outro player e aparece aqui"));
+            if (Shell.HasSpotify) PillButton(c, m, "music:open", T("Open Spotify", "Abrir o Spotify"), x + w / 2 - 62, y + h / 2 + 50, 124, 32, null);
             return;
         }
         const float art = 228;

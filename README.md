@@ -20,51 +20,67 @@ O OpenIsland fica no topo da tela e reúne o que você consulta o dia todo enqua
 
 | Página | O que mostra |
 |---|---|
-| **Agents** | Cada sessão do Claude Code neste PC, o que ela está fazendo e se está esperando você. |
-| **Music** | O que está tocando no Spotify, no navegador ou em outro player: capa, tempo, voltar, pausar e avançar. |
-| **Usage** | Uso do Claude Code calculado no seu PC. Os limites do plano só são consultados quando você clica. |
-| **Projects** | Pastas em que você usou o Claude Code, para abrir no Explorer ou no editor. |
-| **Servers** | Servidores rodando em localhost e qual sessão abriu cada um. Parar um deles pede um segundo clique. |
-| **Pocket** | Arquivos soltos em cima da pílula, guardados para depois. |
-| **Ajustes** (engrenagem) | Quando o app abre, como ele se comporta, cores e tamanho da pílula. |
+| **Agentes** | Cada sessão do Claude Code neste PC, o que ela está fazendo e se está esperando você. Conversas do OpenCode e do Antigravity aparecem junto. |
+| **Música** | O que está tocando no Spotify, no navegador ou em outro player: capa, tempo, voltar, pausar e avançar. |
+| **Uso** | Uso do Claude Code calculado no seu PC. Os limites do plano só são consultados quando você clica. |
+| **Projetos** | Pastas em que você usou o Claude Code, para abrir no Explorer ou no editor. |
+| **Servidores** | Servidores rodando em localhost e qual sessão abriu cada um. Parar um deles pede um segundo clique. |
+| **Bolso** | Arquivos soltos em cima da pílula, guardados para depois. |
+| **Ajustes** (engrenagem) | Quando o app abre, como ele se comporta, avisos, idioma, monitor, cores e tamanho da pílula. |
 
-Quando um agente termina, o Bloub, o mascote, sai da pílula e avisa ao lado do cursor.
+Quando um agente termina, o Bloub, o mascote, sai da pílula e avisa ao lado do cursor. Quando um agente precisa de você, a pílula fica laranja e não recolhe até você responder. O botão direito nela é um "agora não": ela recolhe, e a linha continua laranja.
+
+O app está em português e em inglês. Ele segue o idioma do Windows, e você pode escolher outro nos ajustes.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/slim-agents.png" alt="Página Agents com quatro sessões e o que cada uma está fazendo"></td>
-    <td width="50%"><img src="docs/media/slim-servers.png" alt="Página Servers com os servidores agrupados pela sessão que os abriu"></td>
+    <td width="50%"><img src="docs/media/slim-agents.png" alt="Página Agentes com quatro sessões e o que cada uma está fazendo"></td>
+    <td width="50%"><img src="docs/media/slim-servers.png" alt="Página Servidores com os servidores agrupados pela sessão que os abriu"></td>
   </tr>
 </table>
 
 ### Como usar
 
 - **Passe o mouse na pílula** para abrir os agentes. Em cima da capa do álbum, abre a música.
-- **Os botões no canto do painel** levam à lista de agentes e ao Usage. As outras páginas ficam nas abas.
+- **Os botões no canto do painel** levam à lista de agentes e ao Uso. As outras páginas ficam nas abas.
 - **Clique no avatar de um agente** para ir à conversa dele: no aplicativo do Claude, ou na janela do terminal.
 - **A caixa de mensagem** faz uma pergunta a uma cópia da conversa. Ela responde, mas não altera arquivos.
-- **O ícone da bandeja** tem Agents, Usage, Settings, iniciar com o Windows e sair.
+- **O ícone da bandeja** tem Agentes, Uso e limites, Ajustes, iniciar com o Windows e sair.
 - Com uma janela embaixo dela, a pílula recolhe e vira uma linha fina. Encoste na linha para ela voltar.
 
 ### Ajustes
 
-<img src="docs/media/slim-settings.png" alt="Página de ajustes, com comportamento, abertura e aparência" width="640">
+<img src="docs/media/slim-settings.png" alt="Página de ajustes, na parte Geral: abertura, comportamento, idioma e monitor" width="640">
 
 - **Abertura:** manual, junto com o Windows, ou junto com o Claude. Nesse último caso o app inicia escondido com o Windows, aparece quando o Claude abre e some quando ele é encerrado.
+- **Avisos:** voo do Bloub ao terminar, aviso que fica até você responder e som. O som toca quando um agente termina ou precisa de você, e vem desligado.
+- **Outros agentes:** mostra as conversas do OpenCode e do Antigravity (veja abaixo). Vem ligado.
 - **Aprovar pela ilha:** mostra na ilha os pedidos de permissão, as perguntas e os planos das suas conversas, para responder ali mesmo (veja abaixo). Vem desligado.
-- **Comportamento:** abrir ao passar o mouse ou só no clique, tempo de espera, recolher sobre janelas, aviso ao terminar, música na pílula e prioridade para a música, que faz a pílula abrir na página Music enquanto o Spotify ou o YouTube toca. O Windows não informa o site, então qualquer áudio do navegador conta.
+- **Comportamento:** abrir ao passar o mouse ou só no clique, tempo de espera, recolher sobre janelas, música na pílula e prioridade para a música, que faz a pílula abrir na página Música enquanto o Spotify ou o YouTube toca. O Windows não informa o site, então qualquer áudio do navegador conta.
+- **Idioma e monitor:** português ou inglês, e em qual tela a ilha fica. Se a tela escolhida for desligada, a ilha vai para a principal e volta quando ela for ligada de novo.
 - **Aparência:** cor de destaque, tom do fundo e tamanho da pílula.
 
 As escolhas ficam em `%APPDATA%\Island\preferences.json`.
 
 ### Aprovar pela ilha
 
-Ao ligar **Approve from the island**, o app acrescenta um gancho (`PermissionRequest`) em `~/.claude/settings.json` e guarda ao lado uma cópia do arquivo como estava. Ao desligar, ou ao fechar a ilha, tira o gancho e a cópia.
+Ao ligar **Aprovar pela ilha**, o app acrescenta um gancho (`PermissionRequest`) em `~/.claude/settings.json` e guarda ao lado uma cópia do arquivo como estava. Ao desligar, ou ao fechar a ilha, tira o gancho e a cópia.
 
 - O pedido aparece na ilha e no Claude ao mesmo tempo. Vale a primeira resposta, e o outro lado some.
 - A ilha nunca responde sozinha. Ao fechar, ela tira o gancho, e o Claude pergunta como sempre. Se ela cair, o gancho fica até a próxima abertura, que o troca por outro.
 - O pedido aparece inteiro, inclusive o que muda num arquivo. Se for longo, o botão de permitir só surge depois de rolar até o fim.
 - O gancho só fala com este computador, com uma chave criada na hora.
+
+### Outros agentes
+
+As conversas do OpenCode e do Antigravity aparecem ao lado das do Claude Code, enquanto esses programas estão abertos. Dá para acompanhar e ir até a janela deles. Responder e aprovar continuam sendo feitos lá.
+
+| Programa | O que aparece |
+|---|---|
+| **OpenCode** | Se está trabalhando, cada etapa, as mensagens e a lista de tarefas. |
+| **Antigravity** | O título da conversa e se está trabalhando, parado ou esperando você. |
+
+A ilha mostra no máximo seis agentes, e os do Claude Code têm prioridade.
 
 ## Decisões do projeto
 
@@ -101,13 +117,15 @@ O app não usa WPF, WinForms nem Electron. Ele desenha direto na placa de vídeo
 | Janela transparente | Win32 e DirectComposition |
 | Música | Controles de mídia do Windows (`GlobalSystemMediaTransportControls`), chamados por COM |
 | Agentes e uso | Leitura de `~/.claude/sessions` e `~/.claude/projects` |
+| OpenCode e Antigravity | Leitura dos bancos SQLite deles, com o `winsqlite3.dll` do Windows |
 
 O código fica em `src/Island.Lab`. As pastas `design/` e `docs/` são estudos de tela e notas, e não fazem parte do app.
 
 ## Privacidade
 
 - Não há conta, telemetria nem servidor próprio.
-- O app lê os arquivos do Claude Code e não escreve neles. A única exceção é o gancho de **Approve from the island**, que vem desligado e só fica no `settings.json` enquanto a ilha está aberta.
+- O app lê os arquivos do Claude Code e não escreve neles. A única exceção é o gancho de **Aprovar pela ilha**, que vem desligado e só fica no `settings.json` enquanto a ilha está aberta.
+- Do OpenCode e do Antigravity, o app só lê os bancos de conversas, abertos em modo somente leitura. Ele não toca nos arquivos de login deles.
 - Clicar no cartão de limites, ou enviar uma pergunta a um agente pela ilha, usa a sua cota do Claude Code.
 
 ## Referências

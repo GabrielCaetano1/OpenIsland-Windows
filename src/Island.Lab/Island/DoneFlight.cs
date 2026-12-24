@@ -70,7 +70,7 @@ public sealed class DoneFlight : StageScene
     const float FilmAfter = 0.74f;
     /// <summary>Seconds from the bubble budding to his setting off home.</summary>
     const float Speaks = 5.4f;
-    const string Words = "I'm done";
+    static string Words => T("I'm done", "Terminei");
     static readonly Color4 Milk = new(0.97f, 0.97f, 0.98f, 1);
     /// <summary>His own paint out here: one solid porcelain white, lit from the upper left (top, middle, rim).</summary>
     static readonly Color4[] White = [new(1, 1, 1, 1), new(0.961f, 0.961f, 0.973f, 1), new(0.80f, 0.805f, 0.84f, 1)];

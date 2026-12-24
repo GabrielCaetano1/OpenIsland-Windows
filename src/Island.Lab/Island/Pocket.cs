@@ -42,10 +42,10 @@ public sealed class PocketItem
     {
         get
         {
-            string size = Size >= 1e9 ? $"{Size / 1e9:0.0} GB" : Size >= 1e6 ? $"{Size / 1e6:0.0} MB" : Size >= 1e3 ? $"{Size / 1e3:0} KB" : $"{Size} B";
+            string size = Size >= 1e9 ? Dec($"{Size / 1e9:0.0} GB") : Size >= 1e6 ? Dec($"{Size / 1e6:0.0} MB") : Size >= 1e3 ? $"{Size / 1e3:0} KB" : $"{Size} B";
             return Kind switch
             {
-                PocketKind.Folder => Detail is { } d ? "Folder · " + d : "Folder",
+                PocketKind.Folder => Detail is { } d ? T("Folder · ", "Pasta · ") + d : T("Folder", "Pasta"),
                 PocketKind.Link => Uri.TryCreate(Path, UriKind.Absolute, out var u) ? u.Host : "Link",
                 PocketKind.Image => (Detail is { } d ? d + " · " : Ext.Length > 0 ? Ext + " · " : "") + size,
                 _ => (Ext.Length > 0 ? Ext + " · " : "") + size,
@@ -173,7 +173,7 @@ public sealed class Pocket
                 if (it.Kind == PocketKind.Folder)
                 {
                     int n = Directory.EnumerateFileSystemEntries(it.Path).Take(1000).Count();
-                    it.Detail = n >= 1000 ? "1000+ items" : n == 1 ? "1 item" : $"{n} items";
+                    it.Detail = n >= 1000 ? T("1000+ items", "mais de 1000 itens") : n == 1 ? "1 item" : $"{n} {T("items", "itens")}";
                 }
                 else if (it.Kind == PocketKind.Image && Render.Images.SizeOf(it.Path) is { } s) it.Detail = $"{s.W} × {s.H}";
                 it.Missing = !(File.Exists(it.Path) || Directory.Exists(it.Path));
@@ -279,7 +279,7 @@ public sealed class Pocket
 
     /// <summary>Handing it to one of your agents (nothing to offer for a link, or while no Claude session is open).</summary>
     public static PocketAction? Give(IReadOnlyList<PocketItem> items, bool hasAgents) =>
-        hasAgents && items.Count > 0 && items.All(i => i.OnDisk) ? new("ask", "Give to an agent", '\uE99A', Coral, true, true) : null;
+        hasAgents && items.Count > 0 && items.All(i => i.OnDisk) ? new("ask", T("Give to an agent", "Dar a um agente"), '\uE99A', Coral, true, true) : null;
 
     /// <summary>The everyday things: open it, copy it, copy its path, show it in its folder.</summary>
     public static PocketAction[] Actions(IReadOnlyList<PocketItem> items)
@@ -287,17 +287,19 @@ public sealed class Pocket
         if (items.Count == 0) return [];
         if (items.Count > 1)
             return items.All(i => i.OnDisk)
-                ? [new("file", "Copy files", '\uE7C3', Mint), new("path", "Copy paths", '\uE8C8', Ice), new("show", "Show in folder", '\uE838', Amber)]
-                : [new("copy", "Copy", '\uE8C8', Sky, true)];
+                ? [new("file", T("Copy files", "Copiar arquivos"), '\uE7C3', Mint), new("path", T("Copy paths", "Copiar caminhos"), '\uE8C8', Ice), new("show", T("Show in folder", "Mostrar na pasta"), '\uE838', Amber)]
+                : [new("copy", T("Copy", "Copiar"), '\uE8C8', Sky, true)];
         return items[0].Kind switch
         {
-            PocketKind.Link => [new("open", "Open", '\uE8A7', Sky, true), new("copy", "Copy link", '\uE8C8', Ice), new("qr", "To my phone", '\uE8EA', Leaf)],
-            PocketKind.Folder => [new("open", "Open", '\uE8A7', Sky), new("file", "Copy folder", '\uE7C3', Mint), new("path", "Copy path", '\uE8C8', Ice), new("show", "Show in folder", '\uE838', Amber)],
-            _ => [new("open", "Open", '\uE8A7', Sky), new("file", "Copy file", '\uE7C3', Mint), new("path", "Copy path", '\uE8C8', Ice), new("show", "Show in folder", '\uE838', Amber)],
+            PocketKind.Link => [new("open", T("Open", "Abrir"), '\uE8A7', Sky, true), new("copy", T("Copy link", "Copiar link"), '\uE8C8', Ice), new("qr", T("To my phone", "No celular"), '\uE8EA', Leaf)],
+            PocketKind.Folder => [new("open", T("Open", "Abrir"), '\uE8A7', Sky), new("file", T("Copy folder", "Copiar pasta"), '\uE7C3', Mint), new("path", T("Copy path", "Copiar caminho"), '\uE8C8', Ice), new("show", T("Show in folder", "Mostrar na pasta"), '\uE838', Amber)],
+            _ => [new("open", T("Open", "Abrir"), '\uE8A7', Sky), new("file", T("Copy file", "Copiar arquivo"), '\uE7C3', Mint), new("path", T("Copy path", "Copiar caminho"), '\uE8C8', Ice), new("show", T("Show in folder", "Mostrar na pasta"), '\uE838', Amber)],
         };
     }
 
     /// <summary>Does it. Returns the short line that confirms it ("Path copied"), or null when the island moved on to another screen.</summary>
+    public static string OpeningNote => T("Opening", "Abrindo");
+
     public string? Run(IslandModel m, IReadOnlyList<PocketItem> items, string action)
     {
         if (items.Count == 0) return null;
@@ -305,12 +307,12 @@ public sealed class Pocket
         if (action == "qr")
         {
             if (QrKey == first.Key) { QrKey = 0; return null; }
-            if (Render.Qr.Encode(first.Path) == null) return "This link is too long for a code";
+            if (Render.Qr.Encode(first.Path) == null) return T("This link is too long for a code", "Este link é longo demais para um código");
             QrKey = first.Key; QrAt = m.Clock;
             return null;      // (the card itself says what to do with it)
         }
         if ((Showcase.On || items.Any(i => i.Demo)) && action != "ask")
-            return items.Any(i => i.Demo) && !Showcase.On ? "Just a preview: drop a real file" : "Showcase mode: nothing opens";
+            return items.Any(i => i.Demo) && !Showcase.On ? T("Just a preview: drop a real file", "É só uma prévia: solte um arquivo de verdade") : T("Showcase mode: nothing opens", "Modo de demonstração: nada abre");
         var paths = items.Where(i => i.OnDisk).Select(i => i.Path).ToList();
         switch (action)
         {
@@ -320,16 +322,16 @@ public sealed class Pocket
                 return null;
             case "open":
                 TabBar.Open(first.Path);
-                return "Opening";
+                return OpeningNote;
             case "show":
                 TabBar.Reveal(first.Path);
-                return "Shown in its folder";
+                return T("Shown in its folder", "Mostrado na pasta");
             case "path":
-                return Shell.SetClipboard(m.Hwnd, string.Join(Environment.NewLine, items.Select(i => i.Path))) ? items.Count > 1 ? "Paths copied" : "Path copied" : "Couldn't copy";
+                return Shell.SetClipboard(m.Hwnd, string.Join(Environment.NewLine, items.Select(i => i.Path))) ? items.Count > 1 ? T("Paths copied", "Caminhos copiados") : T("Path copied", "Caminho copiado") : T("Couldn't copy", "Não consegui copiar");
             case "copy":
-                return Shell.SetClipboard(m.Hwnd, string.Join(Environment.NewLine, items.Select(i => i.Path))) ? "Copied" : "Couldn't copy";
+                return Shell.SetClipboard(m.Hwnd, string.Join(Environment.NewLine, items.Select(i => i.Path))) ? T("Copied", "Copiado") : T("Couldn't copy", "Não consegui copiar");
             case "file":
-                return Shell.CopyFiles(m.Hwnd, paths) ? "Copied: paste it anywhere (Ctrl+V)" : "Couldn't copy";
+                return Shell.CopyFiles(m.Hwnd, paths) ? T("Copied: paste it anywhere (Ctrl+V)", "Copiado: cole onde quiser (Ctrl+V)") : T("Couldn't copy", "Não consegui copiar");
         }
         return null;
     }

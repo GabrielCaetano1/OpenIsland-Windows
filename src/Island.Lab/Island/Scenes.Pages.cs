@@ -30,10 +30,10 @@ public static partial class Scenes
     static void Agents(Canvas c, IslandModel m, float x, float y, float w, float h)
     {
         var team = m.Team.Live.ToList();
-        c.Text("Claude Code sessions on this PC", x + 4, y + 2, 13, Secondary, FontWeight.SemiBold);
+        c.Text(team.Any(a => a.Source != null) ? T("Agents on this PC", "Agentes neste PC") : T("Claude Code sessions on this PC", "Sessões do Claude Code neste PC"), x + 4, y + 2, 13, Secondary, FontWeight.SemiBold);
         if (team.Count == 0)
         {
-            c.Text("No sessions running — start claude in a terminal", x + w / 2, y + h / 2 - 10, 14, Secondary, FontWeight.SemiBold, 0.5f);
+            c.Text(T("No sessions running — start claude in a terminal", "Nenhuma sessão rodando. Abra o claude em um terminal"), x + w / 2, y + h / 2 - 10, 14, Secondary, FontWeight.SemiBold, 0.5f);
             return;
         }
         float rowH = MathF.Min(62, (h - 30) / team.Count);
@@ -47,9 +47,10 @@ public static partial class Scenes
             float pulse = ag.Status == AgentStatus.Working ? 0.55f + 0.45f * (float)Math.Sin(m.Clock * 5 + i) : 1f;
             c.Circle(x + 22, ry + bh / 2, 6, Canvas.WithA(Rgba(ag.Color), pulse));
             c.Text(ag.Name, x + 38, ry + bh / 2 - 18, 14, White, FontWeight.SemiBold, 0, 220);
+            if (ag.Source != null) c.Text(ag.Source, x + 38 + MathF.Min(220, c.Measure(ag.Name, 14, FontWeight.SemiBold)) + 8, ry + bh / 2 - 16, 11.5f, Tertiary, FontWeight.SemiBold);
             c.Text(ag.Activity, x + 38, ry + bh / 2 + 2, 12, needs ? Rgba(Orange) : Secondary, maxWidth: w - 330);
             c.Text(ag.StatusText, x + w - 120, ry + bh / 2 - 9, 12, Rgba(ag.StatusColor), FontWeight.SemiBold, 1f);
-            PillButton(c, m, $"ag:goto:k{ag.Key}", "Open", x + w - 96, ry + bh / 2 - 15, 80, 30, needs ? Blue : null);
+            PillButton(c, m, $"ag:goto:k{ag.Key}", T("Open", "Abrir"), x + w - 96, ry + bh / 2 - 15, 80, 30, needs ? Blue : null);
         }
     }
 
@@ -58,7 +59,7 @@ public static partial class Scenes
     static void ProjectsPanel(Canvas c, IslandModel m, float x, float y, float w, float h)
     {
         var list = m.Tabs.Projects;
-        if (list.Count == 0) { Empty(c, x, y, w, h, '', "No recent projects", "Projects you open with Claude Code show up here"); return; }
+        if (list.Count == 0) { Empty(c, x, y, w, h, '', T("No recent projects", "Nenhum projeto recente"), T("Projects you open with Claude Code show up here", "Os projetos que você abre com o Claude Code aparecem aqui")); return; }
         var live = m.Team.Live.ToList();
         float rowH = MathF.Min(54, h / list.Count);
         for (int i = 0; i < list.Count; i++)
@@ -81,8 +82,8 @@ public static partial class Scenes
                 c.Text(agent.StatusText, nx + 8, ry + bh / 2 - 16, 11.5f, Rgba(agent.StatusColor), FontWeight.SemiBold);
             }
             float bx = x + w - 12;
-            bx -= 84; PillButton(c, m, "proj:editor:" + i, Shell.EditorName == "Explorer" ? "Open" : Shell.EditorName, bx, ry + bh / 2 - 14, 80, 28, null);
-            bx -= 72; PillButton(c, m, "proj:folder:" + i, "Folder", bx, ry + bh / 2 - 14, 68, 28, null);
+            bx -= 84; PillButton(c, m, "proj:editor:" + i, Shell.EditorName == "Explorer" ? T("Open", "Abrir") : Shell.EditorName, bx, ry + bh / 2 - 14, 80, 28, null);
+            bx -= 72; PillButton(c, m, "proj:folder:" + i, T("Folder", "Pasta"), bx, ry + bh / 2 - 14, 68, 28, null);
         }
     }
 
@@ -127,9 +128,9 @@ public static partial class Scenes
     static void ServersPanel(Canvas c, IslandModel m, float x, float y, float w, float h)
     {
         var tb = m.Servers;
-        c.Text("Running on this PC", x + 6, y + 2, 13, Secondary, FontWeight.SemiBold);
-        if (!tb.Loaded) { Empty(c, x, y, w, h, '', "Looking for servers…", "Checking what's listening on localhost"); return; }
-        if (tb.Shown.Count == 0) { Empty(c, x, y, w, h, '', "No dev servers running", "Start one (npm run dev, uvicorn, dotnet run…) and it shows up here"); return; }
+        c.Text(T("Running on this PC", "Rodando neste PC"), x + 6, y + 2, 13, Secondary, FontWeight.SemiBold);
+        if (!tb.Loaded) { Empty(c, x, y, w, h, '', T("Looking for servers…", "Procurando servidores…"), T("Checking what's listening on localhost", "Vendo o que está aberto no localhost")); return; }
+        if (tb.Shown.Count == 0) { Empty(c, x, y, w, h, '', T("No dev servers running", "Nenhum servidor rodando"), T("Start one (npm run dev, uvicorn, dotnet run…) and it shows up here", "Inicie um (npm run dev, uvicorn, dotnet run…) e ele aparece aqui")); return; }
 
         // sessions in the order their first server appears, then "Other", then the background services
         _groups.Clear(); _background.Clear();
@@ -145,7 +146,7 @@ public static partial class Scenes
         }
         int other = _groups.FindIndex(g => g.Owner == null);
         if (other >= 0 && other != _groups.Count - 1) { var o = _groups[other]; _groups.RemoveAt(other); _groups.Add(o); }
-        c.Text($"{tb.List.Count} listening  ·  {own} started by Claude", x + w - 6, y + 4, 11.5f, Tertiary, FontWeight.Regular, 1f);
+        c.Text(Pt ? $"{tb.List.Count} abertos  ·  {own} iniciados pelo Claude" : $"{tb.List.Count} listening  ·  {own} started by Claude", x + w - 6, y + 4, 11.5f, Tertiary, FontWeight.Regular, 1f);
 
         const float gap = 8, pad = 10, who = 128, tileH = 52, minTile = 150, maxTile = 250;
         float top = y + 26, bottom = y + h;
@@ -173,10 +174,10 @@ public static partial class Scenes
                 ServerBloub(c, m, ag, x + 12 + 15, fy, 15);
                 var (status, sc) = ag.Status switch
                 {
-                    AgentStatus.Working => ("working", Tertiary),
-                    AgentStatus.NeedsYou => ("needs you", Rgba(Orange)),
-                    AgentStatus.Done => ("done", Rgba(Green, 0.85f)),
-                    _ => ("idle", Tertiary),
+                    AgentStatus.Working => (T("working", "trabalhando"), Tertiary),
+                    AgentStatus.NeedsYou => (T("needs you", "esperando você"), Rgba(Orange)),
+                    AgentStatus.Done => (T("done", "terminou"), Rgba(Green, 0.85f)),
+                    _ => (T("idle", "parado"), Tertiary),
                 };
                 c.Text(ag.Name, x + 51, fy - 17, 13, White, FontWeight.SemiBold, 0, who - 41);
                 c.Text(status, x + 51, fy + 1, 11, sc);
@@ -185,8 +186,8 @@ public static partial class Scenes
             {
                 c.Circle(x + 27, fy, 15, WhiteA(0.1f));
                 c.Icon('', x + 27, fy, 13, Secondary);
-                c.Text("Other", x + 51, fy - 17, 13, White, FontWeight.SemiBold);
-                c.Text("not from Claude", x + 51, fy + 1, 11, Tertiary, FontWeight.Regular, 0, who - 41);
+                c.Text(T("Other", "Outros"), x + 51, fy - 17, 13, White, FontWeight.SemiBold);
+                c.Text(T("not from Claude", "não são do Claude"), x + 51, fy + 1, 11, Tertiary, FontWeight.Regular, 0, who - 41);
             }
 
             for (int i = 0; i < n; i++)
@@ -203,22 +204,22 @@ public static partial class Scenes
         {
             float bx = x + 8, by = cy + 2;
             c.Icon('', bx + 7, by + 13, 13, WhiteA(0.35f));
-            c.Text("Background", bx + 20, by + 5, 12, Tertiary);
-            bx += 20 + c.Measure("Background", 12) + 10;
+            c.Text(T("Background", "Segundo plano"), bx + 20, by + 5, 12, Tertiary);
+            bx += 20 + c.Measure(T("Background", "Segundo plano"), 12) + 10;
             foreach (var a in _background)
             {
                 var s = a.Item;
                 string port = $":{s.Port}";
                 float kw = c.Measure(s.Kind, 12, FontWeight.Medium), pw = c.Measure(port, 12);
-                float cw = 26 + kw + 4 + pw + 4 + 22 + 4 + 34 * a.Confirm.Value;
-                if (bx + cw > x + w - 4) { bx = x + 8 + 20 + c.Measure("Background", 12) + 10; by += 32; }
+                float cw = 26 + kw + 4 + pw + 4 + 22 + 4 + StopChip * a.Confirm.Value;
+                if (bx + cw > x + w - 4) { bx = x + 8 + 20 + c.Measure(T("Background", "Segundo plano"), 12) + 10; by += 32; }
                 float op = Math.Clamp(a.Show.Value, 0, 1);
                 c.PushLayer(op);
                 c.Round(bx, by, cw, 26, 13, WhiteA(0.05f + 0.04f * a.Hover.Value));
                 c.Circle(bx + 13, by + 13, 3, Rgba(ServerColor(s)));
                 c.Text(s.Kind, bx + 22, by + 5, 12, WhiteA(0.7f), FontWeight.Medium);
                 c.Text(port, bx + 22 + kw + 4, by + 5, 12, WhiteA(0.4f));
-                StopButton(c, m, a, bx + cw - 25 - 34 * a.Confirm.Value, by + 2, 22, top, bottom);
+                StopButton(c, m, a, bx + cw - 25 - StopChip * a.Confirm.Value, by + 2, 22, top, bottom);
                 c.PopLayer();
                 bx += (cw + 6) * op;
             }
@@ -246,12 +247,12 @@ public static partial class Scenes
         c.Circle(x + 15, y + h / 2, 3.5f + 2.5f * (1 - pulse), Rgba(col, 0.25f * pulse));
         c.Circle(x + 15, y + h / 2, 3.5f, Rgba(col, pulse));
 
-        float acts = (s.Web ? 34 : 0) + 30 + 40 * a.Confirm.Value;
+        float acts = (s.Web ? 34 : 0) + 30 + StopTile * a.Confirm.Value;
         float room = w - 27 - 10 - acts * hv;
         float cw = c.Measure(":", 16, FontWeight.SemiBold);
         c.Text(":", x + 27, y + 7, 16, WhiteA(0.35f), FontWeight.SemiBold);
         c.Text(s.Port.ToString(), x + 27 + cw, y + 7, 16, White, FontWeight.SemiBold);
-        string up = s.Started is { } at ? "  ·  up " + Since(at).Replace("now", "just now") : "";
+        string up = s.Started is { } at ? T("  ·  up ", "  ·  há ") + Since(at).Replace(T("now", "agora"), T("just now", "instantes")) : "";
         c.Text(s.Kind + up, x + 27, y + 29, 11.5f, Tertiary, FontWeight.Regular, 0, room);
 
         if (hv > 0.01f)
@@ -277,9 +278,12 @@ public static partial class Scenes
     }
 
     /// <summary>Stop: a round button (a stop square, or × on a chip) that widens into a red "Stop?" for the second click.</summary>
+    static float StopTile => Pt ? 44 : 40;
+    static float StopChip => Pt ? 38 : 34;
+
     static void StopButton(Canvas c, IslandModel m, Servers.ServerAnim a, float x, float y, float d, float top, float bottom)
     {
-        float k = Math.Clamp(a.Confirm.Value, 0, 1.2f), extra = (d > 24 ? 40 : 34) * a.Confirm.Value;
+        float k = Math.Clamp(a.Confirm.Value, 0, 1.2f), extra = (d > 24 ? StopTile : StopChip) * a.Confirm.Value;
         float bw = d + extra;
         bool hot = Visible(y, d, top, bottom) && m.Hit("srv:stop:" + a.Item.Port, x, y, bw, d);
         var idle = d > 24 ? WhiteA(0.1f) : WhiteA(0);
@@ -293,7 +297,7 @@ public static partial class Scenes
             c.Line(cx - 3, cy - 3, cx + 3, cy + 3, 1.6f, ink);
             c.Line(cx + 3, cy - 3, cx - 3, cy + 3, 1.6f, ink);
         }
-        if (k > 0.05f) c.Text("Stop?", x + d - 3, y + d / 2 - 8.5f, 12, WhiteA(MathF.Min(k, 1)), FontWeight.SemiBold);
+        if (k > 0.05f) c.Text(T("Stop?", "Parar?"), x + d - 3, y + d / 2 - 8.5f, 12, WhiteA(MathF.Min(k, 1)), FontWeight.SemiBold);
     }
 
     static Color4 Lerp(Color4 a, Color4 b, float t) =>

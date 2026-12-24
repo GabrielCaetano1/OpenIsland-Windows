@@ -35,6 +35,15 @@ public static class Prefs
     public static bool MusicFirst { get; private set; }
     /// <summary>Claude Code's permission requests are answered from the island (see <see cref="Approvals"/>).</summary>
     public static bool Approve { get; private set; }
+    /// <summary>What an agent needs stays on screen until you answer it.</summary>
+    public static bool Keep { get; private set; } = true;
+    /// <summary>A chime when an agent finishes or needs you.</summary>
+    public static bool Sound { get; private set; }
+    /// <summary>Antigravity and OpenCode are shown beside Claude Code (see <see cref="OtherAgents"/>).</summary>
+    public static bool Others { get; private set; } = true;
+    /// <summary>The screen the island is on ("": the main one).</summary>
+    public static string Screen { get; private set; } = "";
+    static int _lang;
     static int _delay = 1, _size = 1, _accent, _tone;
 
     public static float HoverDelay => HoverDelays[_delay];
@@ -50,6 +59,8 @@ public static class Prefs
     {
         "start" => (int)Start, "open" => OpenOnHover ? 0 : 1, "delay" => _delay,
         "fold" => Fold ? 1 : 0, "done" => Announce ? 1 : 0, "music" => MusicInPill ? 1 : 0, "first" => MusicFirst ? 1 : 0, "approve" => Approvals.On ? 1 : 0,
+        "keep" => Keep ? 1 : 0, "sound" => Sound ? 1 : 0, "others" => Others ? 1 : 0, "lang" => _lang,
+        "screen" => Math.Max(0, Screens.All.ToList().FindIndex(s => s.Id == Screen)),
         "accent" => _accent, "tone" => _tone, "size" => _size, _ => 0,
     };
 
@@ -63,12 +74,15 @@ public static class Prefs
                 bool B(string k, bool d) => o[k] is JsonValue v && v.TryGetValue(out bool b) ? b : d;
                 int I(string k, int d, int n) => o[k] is JsonValue v && v.TryGetValue(out int i) && i >= 0 && i < n ? i : d;
                 OpenOnHover = B("openOnHover", true); Fold = B("fold", true); Announce = B("announceDone", true); MusicInPill = B("musicInPill", true); MusicFirst = B("musicFirst", false); Approve = B("approve", false);
+                Keep = B("keepAlert", true); Sound = B("sound", false); Others = B("otherAgents", true); _lang = I("language", 0, 3);
+                Screen = o["screen"] is JsonValue sv && sv.TryGetValue(out string? sid) ? sid ?? "" : "";
                 _delay = I("hoverDelay", 1, HoverDelays.Length); _size = I("pillSize", 1, PillScales.Length);
                 _accent = I("accent", 0, Accents.Length); _tone = I("tone", 0, Tones.Length);
                 withClaude = B("withClaude", false);
             }
         }
         catch (Exception ex) { Diag.Log("preferences: " + ex.Message); }
+        Lang.Use(_lang);
         bool atLogin = DevFile != null ? withClaude : Tray.StartsWithWindows;
         Start = !atLogin ? StartMode.Manual : withClaude ? StartMode.Claude : StartMode.Windows;
         ClaudeWatch.On = Start == StartMode.Claude;
@@ -85,6 +99,11 @@ public static class Prefs
             case "done": Announce = i == 1; break;
             case "music": MusicInPill = i == 1; break;
             case "first": MusicFirst = i == 1; break;
+            case "keep": Keep = i == 1; break;
+            case "sound": Sound = i == 1; if (Sound) Sounds.NeedsYou(); break;   // (so you know what you turned on)
+            case "others": Others = i == 1; break;
+            case "lang": _lang = Math.Clamp(i, 0, 2); Lang.Use(_lang); break;
+            case "screen": if (i < 0 || i >= Screens.All.Count) return; Screen = Screens.All[i].Primary ? "" : Screens.All[i].Id; break;
             case "accent": _accent = Math.Clamp(i, 0, Accents.Length - 1); break;
             case "tone": _tone = Math.Clamp(i, 0, Tones.Length - 1); break;
             case "size": _size = Math.Clamp(i, 0, PillScales.Length - 1); break;
@@ -111,7 +130,8 @@ public static class Prefs
         var o = new JsonObject
         {
             ["withClaude"] = Start == StartMode.Claude, ["openOnHover"] = OpenOnHover, ["hoverDelay"] = _delay, ["fold"] = Fold,
-            ["announceDone"] = Announce, ["musicInPill"] = MusicInPill, ["musicFirst"] = MusicFirst, ["approve"] = Approve, ["accent"] = _accent, ["tone"] = _tone, ["pillSize"] = _size,
+            ["announceDone"] = Announce, ["musicInPill"] = MusicInPill, ["musicFirst"] = MusicFirst, ["approve"] = Approve,
+            ["keepAlert"] = Keep, ["sound"] = Sound, ["otherAgents"] = Others, ["language"] = _lang, ["screen"] = Screen, ["accent"] = _accent, ["tone"] = _tone, ["pillSize"] = _size,
         };
         try { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(File_))!); } catch { }
         Disk.Write(File_, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

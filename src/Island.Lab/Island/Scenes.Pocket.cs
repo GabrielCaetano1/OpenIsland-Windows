@@ -40,15 +40,15 @@ public static partial class Scenes
         float right = x + w;
         if (pk.Count > 1)
         {
-            float cw = c.Measure("Clear all", 11.5f, FontWeight.SemiBold) + 22;
+            float cw = c.Measure(T("Clear all", "Esvaziar"), 11.5f, FontWeight.SemiBold) + 22;
             bool ch = m.Hit("pk:clear", right - cw, fy - 5, cw, 26);
             c.Round(right - cw, fy - 5, cw, 26, 13, WhiteA(ch ? 0.18f : 0.08f));
-            c.Text("Clear all", right - cw / 2, fy, 11.5f, WhiteA(ch ? 0.95f : 0.6f), FontWeight.SemiBold, 0.5f);
+            c.Text(T("Clear all", "Esvaziar"), right - cw / 2, fy, 11.5f, WhiteA(ch ? 0.95f : 0.6f), FontWeight.SemiBold, 0.5f);
             right -= cw + 6;
         }
         long bytes = 0;
         foreach (var it in pk.Items) if (!it.Leaving && it.OnDisk) bytes += it.Size;
-        c.Text((pk.Count == 1 ? "1 thing" : pk.Count + " things") + (bytes > 0 ? " · " + Bytes(bytes) : ""), x + 6, fy, 11.5f, WhiteA(0.36f), FontWeight.Regular, 0, right - x - 12);
+        c.Text((pk.Count == 1 ? T("1 thing", "1 item") : pk.Count + T(" things", " itens")) + (bytes > 0 ? " · " + Bytes(bytes) : ""), x + 6, fy, 11.5f, WhiteA(0.36f), FontWeight.Regular, 0, right - x - 12);
     }
 
     // ================================================================ left: everything he holds
@@ -81,7 +81,7 @@ public static partial class Scenes
             float agoW = c.Measure(ago, 11, FontWeight.SemiBold);
             c.Text(ago, rx + w - 12, ry + 8.5f, 11, WhiteA((sel ? 0.5f : 0.34f) * a), FontWeight.SemiBold, 1f);
             c.Text(it.Display, rx + 48, ry + 6, 13, WhiteA((it.Missing ? 0.5f : sel ? 1 : 0.86f) * a), FontWeight.SemiBold, 0, w - 48 - 20 - agoW);
-            if (it.Missing) c.Text("Moved or deleted", rx + 48, ry + 24, 11.5f, Rgba(Orange, 0.85f * a));
+            if (it.Missing) c.Text(T("Moved or deleted", "Movido ou apagado"), rx + 48, ry + 24, 11.5f, Rgba(Orange, 0.85f * a));
             else c.Text(it.Meta, rx + 48, ry + 24, 11.5f, WhiteA(0.4f * a), FontWeight.Regular, 0, w - 60);
         }
         c.PopClip();
@@ -153,7 +153,7 @@ public static partial class Scenes
                     ctx.AntialiasMode = smooth;
                 });
             c.Transform = qwas;
-            c.Text(qh ? "Click to put it away" : wide ? "Point your phone's camera at it · click to put it away" : "Point your phone's camera at it",
+            c.Text(qh ? T("Click to put it away", "Clique para fechar") : wide ? T("Point your phone's camera at it · click to put it away", "Aponte a câmera do celular · clique para fechar") : T("Point your phone's camera at it", "Aponte a câmera do celular"),
                    cx, qy + side + 9, 12.5f, WhiteA(0.62f * qu), FontWeight.Regular, 0.5f);
             goto buttons;
         }
@@ -174,13 +174,13 @@ public static partial class Scenes
         float ty = y + 112 + drop;
         c.Text(c.Fit(it.Display, 16.5f, FontWeight.SemiBold, w - 96), cx, ty + (1 - u) * 6, 16.5f, WhiteA((it.Missing ? 0.6f : 1) * al), FontWeight.SemiBold, 0.5f);
         string ago = Since(it.At);
-        ago = ago == "now" ? "just now" : ago.Contains(' ') ? ago : ago + " ago";
-        if (it.Missing) c.Text("Moved or deleted · " + ago, cx, ty + 26, 12.5f, Rgba(Orange, 0.9f * al), FontWeight.Regular, 0.5f);
+        ago = Pt ? ago == "agora" ? "agora mesmo" : ago.EndsWith(" min") || ago.EndsWith(" h") || ago.EndsWith(" d") ? "há " + ago : ago : ago == "now" ? "just now" : ago.Contains(' ') ? ago : ago + " ago";
+        if (it.Missing) c.Text(T("Moved or deleted · ", "Movido ou apagado · ") + ago, cx, ty + 26, 12.5f, Rgba(Orange, 0.9f * al), FontWeight.Regular, 0.5f);
         else c.Text(it.Meta + " · " + ago, cx, ty + 26, 12.5f, WhiteA(0.5f * al), FontWeight.Regular, 0.5f);
 
         // where it lives (click: show it there); while you reach for the file, how to take it
         string where = it.OnDisk ? Path.GetDirectoryName(it.Path.TrimEnd('\\', '/')) ?? "" : it.Path;
-        if (lc > 0.5f && can) c.Text("Drag it out into any window · click to open it", cx, ty + 46.5f, 11.5f, WhiteA(0.7f * al), FontWeight.Regular, 0.5f);
+        if (lc > 0.5f && can) c.Text(T("Drag it out into any window · click to open it", "Arraste para qualquer janela · clique para abrir"), cx, ty + 46.5f, 11.5f, WhiteA(0.7f * al), FontWeight.Regular, 0.5f);
         else if (where.Length > 0)
         {
             string shown = FitTail(c, where, 11.5f, w - 90);
@@ -197,7 +197,7 @@ public static partial class Scenes
             bool fh = m.Hit("pk:x:" + it.Key, fx - 15, fy - 15, 30, 30);
             c.Circle(fx, fy, 13, WhiteA(fh ? 0.2f : 0.08f));
             c.Icon('', fx, fy, 8.5f, fh ? Rgba(Red) : WhiteA(0.55f));
-            if (fh) c.Text("Take it out of the Pocket", fx - 20, fy - 8.5f, 11.5f, WhiteA(0.7f), FontWeight.SemiBold, 1f);
+            if (fh) c.Text(T("Take it out of the Pocket", "Tirar do Bolso"), fx - 20, fy - 8.5f, 11.5f, WhiteA(0.7f), FontWeight.SemiBold, 1f);
         }
         if (wide) return;
 
@@ -214,7 +214,7 @@ public static partial class Scenes
         for (int i = 0; i < n; i++)
             ActionTile(c, m, "pk:do:" + acts[i].Id, acts[i], rx0 + i * (tw + Gap), by0, tw, TH, since - 0.12f - i * 0.045f, 1);
         if (give == null && n > 0 && can)
-            c.Text("Drag the file out to drop it into any window", cx, y + h - 27, 11.5f, WhiteA(0.28f * al), FontWeight.Regular, 0.5f);
+            c.Text(T("Drag the file out to drop it into any window", "Arraste o arquivo para soltar em qualquer janela"), cx, y + h - 27, 11.5f, WhiteA(0.28f * al), FontWeight.Regular, 0.5f);
     }
 
     /// <summary>The wide coral button. Pops in.</summary>
@@ -393,7 +393,7 @@ public static partial class Scenes
         Sheet(c, GhostSheet, cx, sy);
         c.PopLayer();
         c.Transform = was;
-        c.Text("Nothing in the Pocket yet", cx, y + h / 2 + 22, 15.5f, White, FontWeight.SemiBold, 0.5f);
-        c.Text("Drag a file, a folder or a link up to Bloub. He holds it here until you need it", cx, y + h / 2 + 47, 12.5f, Tertiary, FontWeight.Regular, 0.5f);
+        c.Text(T("Nothing in the Pocket yet", "Nada no Bolso ainda"), cx, y + h / 2 + 22, 15.5f, White, FontWeight.SemiBold, 0.5f);
+        c.Text(T("Drag a file, a folder or a link up to Bloub. He holds it here until you need it", "Arraste um arquivo, uma pasta ou um link até o Bloub. Ele guarda aqui até você precisar"), cx, y + h / 2 + 47, 12.5f, Tertiary, FontWeight.Regular, 0.5f);
     }
 }

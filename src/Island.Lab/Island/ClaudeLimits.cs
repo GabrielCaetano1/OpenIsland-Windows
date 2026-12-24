@@ -92,7 +92,7 @@ public sealed class ClaudeLimits
             if (_askFable) Ask("fable");
             // Fable refused, or its reply came without the windows: Haiku always has the other two
             if (UpdatedAt == before && Error == null) Ask("haiku");
-            if (UpdatedAt == before) Error ??= "Couldn't read your limits";
+            if (UpdatedAt == before) Error ??= T("Couldn't read your limits", "Não consegui ler seus limites");
         }
         catch (Exception ex) { Error = "Couldn't run claude"; Diag.Log("limits probe: " + ex.Message); }
         finally
@@ -135,7 +135,7 @@ public sealed class ClaudeLimits
                 if (line.Contains("\"type\":\"result\""))
                 {
                     if (line.Contains("\"is_error\":true")) Diag.Log($"limits probe: {model} refused: {line[..Math.Min(line.Length, 300)]}");
-                    if (line.Contains("authenticat", StringComparison.OrdinalIgnoreCase) || line.Contains("/login")) Error = "Claude's sign-in has expired";
+                    if (line.Contains("authenticat", StringComparison.OrdinalIgnoreCase) || line.Contains("/login")) Error = T("Claude's sign-in has expired", "O login do Claude expirou");
                     break;
                 }
                 if (!line.Contains("rate_limit_event")) continue;
@@ -145,7 +145,7 @@ public sealed class ClaudeLimits
         });
         // the numbers are all we came for: Claude shutting down afterwards (0.7 s on a good day, 30 s on a bad one)
         // is not worth waiting for, and "Checking your limits..." stays up for as long as this runs
-        if (!read.Wait(30000)) Error = "Limits check timed out";
+        if (!read.Wait(30000)) Error = T("Limits check timed out", "A consulta demorou demais");
         try { if (!p.HasExited) p.Kill(true); } catch { }
     }
 }

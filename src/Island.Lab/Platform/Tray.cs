@@ -42,8 +42,18 @@ public sealed class Tray : IDisposable
         uID = 1,
         uCallbackMessage = WM_TRAY,
         hIcon = _icon,
-        szTip = "OpenIsland — click to open, right-click for options",
+        szTip = T("OpenIsland — click to open, right-click for options", "OpenIsland: clique para abrir, botão direito para opções"),
     };
+
+    int _worded = Island.Lang.Version;
+    /// <summary>The tip under the icon, in the language you just chose.</summary>
+    public void Reword()
+    {
+        if (!_added || _worded == Island.Lang.Version) return;
+        _worded = Island.Lang.Version;
+        var d = Data(); d.uFlags = 0x4; // NIF_TIP
+        Shell_NotifyIconW(1 /* NIM_MODIFY */, ref d);
+    }
 
     /// <summary>Handles window messages for the tray; returns the command the user picked.</summary>
     public Command Handle(uint msg, nint lParam)
@@ -61,13 +71,13 @@ public sealed class Tray : IDisposable
     Command Menu()
     {
         var menu = CreatePopupMenu();
-        AppendMenuW(menu, 0, (nuint)Command.Agents, "Agents");
-        AppendMenuW(menu, 0, (nuint)Command.Usage, "Usage && limits");
-        AppendMenuW(menu, 0, (nuint)Command.Settings, "Settings");
+        AppendMenuW(menu, 0, (nuint)Command.Agents, T("Agents", "Agentes"));
+        AppendMenuW(menu, 0, (nuint)Command.Usage, T("Usage && limits", "Uso e limites"));
+        AppendMenuW(menu, 0, (nuint)Command.Settings, T("Settings", "Ajustes"));
         AppendMenuW(menu, 0x800 /* MF_SEPARATOR */, 0, null);
-        AppendMenuW(menu, StartsWithWindows ? 0x8u /* MF_CHECKED */ : 0, (nuint)Command.Startup, "Start with Windows");
+        AppendMenuW(menu, StartsWithWindows ? 0x8u /* MF_CHECKED */ : 0, (nuint)Command.Startup, T("Start with Windows", "Iniciar com o Windows"));
         AppendMenuW(menu, 0x800, 0, null);
-        AppendMenuW(menu, 0, (nuint)Command.Quit, "Quit OpenIsland");
+        AppendMenuW(menu, 0, (nuint)Command.Quit, T("Quit OpenIsland", "Sair do OpenIsland"));
         GetCursorPos(out var p);
         SetForegroundWindow(_hwnd); // lets the menu close when you click elsewhere
         int cmd = TrackPopupMenu(menu, 0x100 /* TPM_RETURNCMD */ | 0x2 /* TPM_RIGHTBUTTON */, p.X, p.Y, 0, _hwnd, 0);
