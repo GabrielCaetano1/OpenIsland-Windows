@@ -26,6 +26,7 @@ O AgentIsland fica no topo da tela e reúne o que você consulta o dia todo enqu
 | **Projects** | Pastas em que você usou o Claude Code, para abrir no Explorer ou no editor. |
 | **Servers** | Servidores rodando em localhost e qual sessão abriu cada um. Parar um deles pede um segundo clique. |
 | **Pocket** | Arquivos soltos em cima da pílula, guardados para depois. |
+| **Ajustes** (engrenagem) | Quando o app abre, como ele se comporta, cores e tamanho da pílula. |
 
 Quando um agente termina, o Bloub, o mascote, sai da pílula e avisa ao lado do cursor.
 
@@ -40,8 +41,20 @@ Quando um agente termina, o Bloub, o mascote, sai da pílula e avisa ao lado do 
 
 - **Passe o mouse na pílula** para abrir os agentes. Em cima da capa do álbum, abre a música.
 - **Os botões no canto do painel** levam à lista de agentes e ao Usage. As outras páginas ficam nas abas.
-- **O ícone da bandeja** tem Agents, Usage, iniciar com o Windows e sair.
+- **Clique no avatar de um agente** para ir à conversa dele: no aplicativo do Claude, ou na janela do terminal.
+- **A caixa de mensagem** faz uma pergunta a uma cópia da conversa. Ela responde, mas não altera arquivos.
+- **O ícone da bandeja** tem Agents, Usage, Settings, iniciar com o Windows e sair.
 - Com uma janela embaixo dela, a pílula recolhe e vira uma linha fina. Encoste na linha para ela voltar.
+
+### Ajustes
+
+<img src="docs/media/slim-settings.png" alt="Página de ajustes, com comportamento, abertura e aparência" width="640">
+
+- **Abertura:** manual, junto com o Windows, ou junto com o Claude. Nesse último caso o app inicia escondido com o Windows, aparece quando o Claude abre e some quando ele é encerrado.
+- **Comportamento:** abrir ao passar o mouse ou só no clique, tempo de espera, recolher sobre janelas, aviso ao terminar e música na pílula.
+- **Aparência:** cor de destaque, tom do fundo e tamanho da pílula.
+
+As escolhas ficam em `%APPDATA%\Island\preferences.json`.
 
 ## Decisões do projeto
 

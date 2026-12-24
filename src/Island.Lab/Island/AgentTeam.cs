@@ -49,6 +49,10 @@ public sealed class Agent
     public string? Mode;          // permission mode it was launched with (null = your default)
     public string? ForkOf;        // name of the terminal session it was forked from (side questions)
     public string? LastError;
+    /// <summary>What to do about <see cref="LastError"/>, when we know.</summary>
+    public string? ErrorHelp;
+    /// <summary>The conversation this one is in the Claude app ("local_…"), when it runs there.</summary>
+    public string? AppSession;
 
     // Motion: absolute island DIPs, so a Bloub flies continuously between the pill, the grid and its own console.
     public readonly Spring X = new(400, new SpringSpec(0.5f, 0.8f), 0.05f);
@@ -225,7 +229,7 @@ public sealed partial class AgentTeam
                 if (!_first) Event(a, BloubState.Swirl, BloubExpressionId.Excite, 1.2); // a new session pops in
             }
             a.Pid = s.Pid; a.Cwd = s.Cwd; a.Title = s.Title; a.Prompt = s.Prompt; a.WaitingFor = s.WaitingFor;
-            a.Name = s.Name; a.StartedAt = s.StartedAt;
+            a.Name = s.Name; a.StartedAt = s.StartedAt; a.AppSession = s.AppSession;
             if (s.Data.LogVersion != a.SeenLogVersion)
             {
                 if (a.SeenLogVersion >= 0 && s.Data.LogVersion > a.SeenLogVersion) { a.LogScroll.Snap(1); a.LogScroll.To(0); }
@@ -309,9 +313,15 @@ public sealed partial class AgentTeam
                     break;
                 case "result":
                     if (e.TryGetProperty("total_cost_usd", out var c) && c.TryGetDouble(out var cost)) a.Data.Cost = cost;
-                    if (e.TryGetProperty("result", out var res) && res.ValueKind == JsonValueKind.String) a.Data.AddChat(false, res.GetString() ?? "");
-                    if (e.TryGetProperty("is_error", out var ie) && ie.ValueKind == JsonValueKind.True) a.LastError = "Finished with an error";
+                    string said = e.TryGetProperty("result", out var res) && res.ValueKind == JsonValueKind.String ? res.GetString() ?? "" : "";
+                    if (said.Length > 0) a.Data.AddChat(false, said);
                     a.Ask = null;
+                    if (e.TryGetProperty("is_error", out var ie) && ie.ValueKind == JsonValueKind.True)
+                    {
+                        Failed(a, said);
+                        Transition(m, a, AgentStatus.Ended);
+                        break;
+                    }
                     Transition(m, a, AgentStatus.Done);
                     break;
             }
@@ -323,6 +333,22 @@ public sealed partial class AgentTeam
             a.Ask = null;
             Transition(m, a, AgentStatus.Ended);
         }
+    }
+
+    /// <summary>What went wrong, in a few words, and what to do about it.</summary>
+    static void Failed(Agent a, string said)
+    {
+        bool Has(string s) => said.Contains(s, StringComparison.OrdinalIgnoreCase);
+        (a.LastError, a.ErrorHelp) =
+            // (first: an expired sign-in also makes other things fail, and says so after them)
+            Has("authenticat") || Has("auth login") || Has("/login") || Has("invalid api key") ?
+                ("Claude's sign-in has expired", "The island uses the sign-in of the claude command. Run “claude auth login” in a terminal, then try again.")
+            : Has("prompt is too long") ?
+                ("This conversation is too long", "It no longer fits when it is copied to answer you here. Ask in the conversation itself.")
+            : Has("limit") && (Has("reached") || Has("hit your") || Has("reset")) ?
+                ("Your Claude limit is used up", said)
+            : ("It couldn't answer", said.Length > 0 ? said : null);
+        Diag.Log($"agent {a.Name} failed: {a.LastError}");
     }
 
     static readonly Dictionary<string, string> Verbs = new()
@@ -476,7 +502,8 @@ public sealed partial class AgentTeam
         if (!a.Island)
         {
             // A terminal session can't be typed into from here: ask a read-only copy of it instead.
-            Launch(m, a.Cwd, text, "plan", a.SessionId, a.Name);
+            var copy = Launch(m, a.Cwd, text, "plan", a.SessionId, a.Name);
+            (copy.AppSession, copy.Pid) = (a.AppSession, a.Pid);   // (his avatar leads back to the conversation you asked about)
             m.ShowToast($"Asking a copy of {a.Name} — the original keeps working");
             return;
         }
@@ -485,8 +512,8 @@ public sealed partial class AgentTeam
             // Pick the conversation up again in a fresh process.
             a.Runner?.Dispose();
             a.Runner = new AgentRunner(a.Cwd, a.SessionId.StartsWith("island-") ? null : a.SessionId, permissionMode: a.Mode);
-            a.LastError = null;
         }
+        a.LastError = a.ErrorHelp = null;
         a.Runner.Send(text);
         a.Data.AddChat(true, text);
         Transition(m, a, AgentStatus.Working);
@@ -604,6 +631,7 @@ public sealed partial class AgentTeam
                 {
                     sel.Grow.Snap(0.82f); sel.Grow.To(1, SpringSpec.Bounce);
                     sel.React = BloubState.Wink; sel.ReactMood = BloubExpressionId.Hilare; sel.ReactUntil = _now + 1.2;
+                    GoTo(m, sel);
                 }
                 else if (ByKey(p[1] == "goto" && p.Length > 2 ? p[2] : p[1]) is { } t)
                 {
@@ -635,9 +663,7 @@ public sealed partial class AgentTeam
             case "editor": Shell.OpenInEditor(a.Cwd); m.ShowToast($"Opening in {Shell.EditorName}"); break;
             case "window":
             {
-                bool ok = Terminal.Focus(a.Pid);
-                m.ShowToast(ok ? $"Switched to {a.Name}" : "Couldn't find its window");
-                if (ok) m.SetMode(Mode.Dormant);
+                GoTo(m, a);
                 break;
             }
             case "stop":
@@ -660,9 +686,24 @@ public sealed partial class AgentTeam
                 SetView(TeamView.Grid);
                 break;
             case "restart":
-                Send(m, a, "Continue where you left off.");
+                // it never got to answer: the same question again, in a fresh process (it reads the new sign-in)
+                if (a.ErrorHelp != null && a.Data.Chat.LastOrDefault(c => c.User)?.Text is { } again)
+                {
+                    a.Runner?.Dispose(); a.Runner = null;
+                    Send(m, a, again);
+                }
+                else Send(m, a, "Continue where you left off.");
                 break;
         }
+    }
+
+    /// <summary>Goes to the conversation: in the Claude app when it runs there, otherwise the window of its terminal.</summary>
+    static void GoTo(IslandModel m, Agent a)
+    {
+        if (Showcase.On) { m.ShowToast("Showcase mode: nothing opens"); return; }
+        bool ok = a.AppSession is { } id ? Terminal.OpenInClaude(id, a.Pid) : a.Pid != 0 && Terminal.Focus(a.Pid);
+        Diag.Log($"go to {a.Name}: {(a.AppSession != null ? "app" : "terminal")} ok={ok}");
+        if (ok) m.StepAside(); else m.ShowToast("Couldn't find its window");
     }
 
     // ================================================================ layout + per-frame update
@@ -700,7 +741,7 @@ public sealed partial class AgentTeam
         if (Giving.Count > 0 && (!widget || View != TeamView.Grid)) Giving.Clear();
         _dropT += ((DropHover ? 1 : 0) - _dropT) * MathF.Min(1, dt * 14);
         if (MathF.Abs((DropHover ? 1 : 0) - _dropT) < 0.006f) _dropT = DropHover ? 1 : 0;   // (it arrives: no creeping by amounts too small to redraw)
-        Message.Placeholder = Selected == null ? "Message…" : Selected.Island ? $"Message {Selected.Name}…" : $"Ask {Selected.Name} a side question…";
+        Message.Placeholder = Selected == null ? "Message…" : Selected.Island ? $"Message {Selected.Name}…" : "Ask a question (it can't change files)…";
 
         var live = _liveNow; live.Clear();
         foreach (var a in Agents) if (!a.Gone) live.Add(a);
@@ -743,9 +784,9 @@ public sealed partial class AgentTeam
                 if (i >= shown) { pos = new(a.X, a.Y); r = 0; alpha = 0; }
                 else
                 {
-                    float spread = (m.Peeking ? 0.86f : 1) * (1 + 0.12f * m.HoverGrow.Value);
-                    pos = new(left + w - (m.Peeking ? 16 : 20) - (shown - 1 - i) * 19 * spread, top + h / 2);
-                    r = m.Peeking ? 6.2f : MiniR;
+                    float size = m.Peeking ? 1 : Prefs.PillScale, spread = (m.Peeking ? 0.86f : size) * (1 + 0.12f * m.HoverGrow.Value);
+                    pos = new(left + w - (m.Peeking ? 16 : 20 * size) - (shown - 1 - i) * 19 * spread, top + h / 2);
+                    r = m.Peeking ? 6.2f : MiniR * size;
                     float sp = a.Status == AgentStatus.Working ? 3.4f : 1.8f;
                     pos.Y += (float)Math.Sin(_now * sp + i * 1.4f) * 1.1f;
                 }
@@ -911,7 +952,7 @@ public sealed partial class AgentTeam
                     break;
                 }
                 case AgentStatus.Done:
-                    c.Circle(p.X + rad * 0.78f, p.Y - rad * 0.78f, 2.6f, WithA(Rgba(0x000000), op));
+                    c.Circle(p.X + rad * 0.78f, p.Y - rad * 0.78f, 2.6f, WithA(Prefs.Body, op));
                     c.Circle(p.X + rad * 0.78f, p.Y - rad * 0.78f, 1.8f, WithA(Rgba(0x30D158), op));
                     break;
             }
@@ -927,7 +968,7 @@ public sealed partial class AgentTeam
             case AgentStatus.Working:
             {
                 float bw = 34 * s, bh = 22 * s;
-                c.Round(bc.X - bw / 2 - 2.5f * s, bc.Y - bh / 2 - 2.5f * s, bw + 5 * s, bh + 5 * s, (bh + 5 * s) / 2, WithA(new Color4(0, 0, 0, 1), op));
+                c.Round(bc.X - bw / 2 - 2.5f * s, bc.Y - bh / 2 - 2.5f * s, bw + 5 * s, bh + 5 * s, (bh + 5 * s) / 2, WithA(Prefs.Body, op));
                 c.Round(bc.X - bw / 2, bc.Y - bh / 2, bw, bh, bh / 2, WithA(Rgba(0x2D8CFF), op));
                 for (int k = 0; k < 3; k++)
                 {
@@ -939,13 +980,13 @@ public sealed partial class AgentTeam
             case AgentStatus.NeedsYou:
             {
                 float br = 13 * s * (1 + 0.08f * (float)Math.Sin(t * 8));
-                c.Circle(bc.X, bc.Y, br + 2.5f * s, WithA(new Color4(0, 0, 0, 1), op));
+                c.Circle(bc.X, bc.Y, br + 2.5f * s, WithA(Prefs.Body, op));
                 c.Circle(bc.X, bc.Y, br, WithA(Rgba(0xFF9F0A), op));
                 c.Text("!", bc.X, bc.Y - 10 * s, 15 * s, WhiteA(op), FontWeight.Bold, 0.5f);
                 break;
             }
             case AgentStatus.Done:
-                c.Circle(bc.X, bc.Y, 13 * s, WithA(new Color4(0, 0, 0, 1), op));
+                c.Circle(bc.X, bc.Y, 13 * s, WithA(Prefs.Body, op));
                 c.Circle(bc.X, bc.Y, 10.5f * s, WithA(Rgba(0x30D158), op));
                 c.Icon(IcCheck, bc.X, bc.Y, 11 * s, WhiteA(op));
                 break;
@@ -955,7 +996,7 @@ public sealed partial class AgentTeam
         {
             float ss = MathF.Max(s, 0.55f);
             var sp = new Vector2(p.X + rad * 0.76f, p.Y - rad * 0.74f);
-            c.Circle(sp.X, sp.Y, 8.5f * ss, WithA(new Color4(0, 0, 0, 1), op));
+            c.Circle(sp.X, sp.Y, 8.5f * ss, WithA(Prefs.Body, op));
             c.Text("✦", sp.X, sp.Y - 8 * ss, 11 * ss, WithA(Rgba(0xBF5AF2), op), FontWeight.Bold, 0.5f);
         }
     }
@@ -1125,7 +1166,7 @@ public sealed partial class AgentTeam
                     float th = c.WrappedHeight(text, 12.5f, maxB - 24);
                     rh = th + 22; y -= rh; total += rh;
                     if (y >= top + h || y + rh <= top) break;
-                    c.Round(x + w - bw, y + 6, bw, th + 14, 13, WithA(Rgba(0x0A84FF), 0.9f * k));
+                    c.Round(x + w - bw, y + 6, bw, th + 14, 13, WithA(Rgba(Prefs.Accent), 0.9f * k));
                     c.Wrapped(text, x + w - bw + 12, y + 13, maxB - 24, 12.5f, WhiteA(k));
                     break;
                 }
@@ -1205,21 +1246,21 @@ public sealed partial class AgentTeam
         bool focused = m.Focused == f;
         bool hov = m.Hit(id, x, y, w - (send ? 44 : 0), h);
         c.Round(x, y, w, h, h / 2, WhiteA((focused ? 0.13f : hov ? 0.1f : 0.075f) * k));
-        if (focused) c.StrokeRound(x + 0.5f, y + 0.5f, w - 1, h - 1, h / 2, 1.2f, WithA(Rgba(0x0A84FF), 0.8f * k));
+        if (focused) c.StrokeRound(x + 0.5f, y + 0.5f, w - 1, h - 1, h / 2, 1.2f, WithA(Rgba(Prefs.Accent), 0.8f * k));
         float tx = x + 18, avail = w - 36 - (send ? 40 : 0), ty = y + h / 2 - 10;
         c.PushClip(x + 10, y, avail + 10, h);
         bool blink = focused && (m.Clock - f.ChangedAt) % 1.06 < 0.6;
         if (f.Text.Length == 0)
         {
             c.Text(f.Placeholder, tx, ty, 14, WhiteA(0.35f * k), FontWeight.Regular, 0, avail);
-            if (blink) c.Round(tx, y + 11, 1.6f, h - 22, 0.8f, WithA(Rgba(0x0A84FF), k));
+            if (blink) c.Round(tx, y + 11, 1.6f, h - 22, 0.8f, WithA(Rgba(Prefs.Accent), k));
         }
         else
         {
             float caretX = c.Measure(f.Text[..f.Caret], 14);
             float shift = MathF.Max(0, caretX - avail + 4);
             c.Text(f.Text, tx - shift, ty, 14, WhiteA(0.95f * k));
-            if (blink) c.Round(tx - shift + caretX, y + 11, 1.6f, h - 22, 0.8f, WithA(Rgba(0x0A84FF), k));
+            if (blink) c.Round(tx - shift + caretX, y + 11, 1.6f, h - 22, 0.8f, WithA(Rgba(Prefs.Accent), k));
         }
         c.PopClip();
 
@@ -1228,7 +1269,7 @@ public sealed partial class AgentTeam
             bool can = f.Text.Trim().Length > 0;
             float sx = x + w - h / 2 - 3, sy = y + h / 2;
             bool sh = m.Hit("send", sx - 17, sy - 17, 34, 34);
-            c.Circle(sx, sy, 16, can ? WithA(Rgba(sh ? 0x3D9BFFu : 0x0A84FFu), k) : WhiteA(0.1f * k));
+            c.Circle(sx, sy, 16, can ? WithA(sh ? Mix(Rgba(Prefs.Accent), 0xFFFFFF, 0.8f) : Rgba(Prefs.Accent), k) : WhiteA(0.1f * k));
             c.Icon(IcSend, sx, sy, 13, WhiteA((can ? 1 : 0.4f) * k));
         }
     }

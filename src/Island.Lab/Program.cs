@@ -51,6 +51,7 @@ static class Program
             return;
         }
         timeBeginPeriod(1);
+        Prefs.Load();
         Warm.Start();
         Updater.Start();
         KeepInMemory();
@@ -135,7 +136,7 @@ static class Program
             float dt = (float)Math.Min(now - last, 0.05);
             last = now;
 
-            if (!welcomed && now > 0.35) { welcomed = true; if (_demo == null) StartWelcome(mi.rcMonitor); }
+            if (!welcomed && now > 0.35 && !Away()) { welcomed = true; if (_demo == null) StartWelcome(mi.rcMonitor); }
             // Dev: ISLAND_DEMO="focus:<agent#>[:plan|files]" or "team" opens a screen without touching the mouse.
             if (_demo != null && now > 2.5) { RunDemo(_demo); _demo = null; }
             if (_demoPlan.Count > 0 && _model.Clock >= _demoPlan[0].At) { var d = _demoPlan[0]; _demoPlan.RemoveAt(0); d.Do(); }
@@ -146,11 +147,12 @@ static class Program
                 if (now >= nextTopmost) { nextTopmost = now + 2; SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
                 // Our own full-screen welcome makes Windows report "busy": ignore that while it plays.
                 bool fullscreen = !Bench && _welcome == null && FullscreenAppActive();
-                if (fullscreen != _model.Hidden)
+                bool away = _welcome == null && Away(), hide = fullscreen || away;
+                if (hide != _model.Hidden)
                 {
-                    Log($"hidden={fullscreen} reason={_lastFullscreenReason}");
-                    _model.Hidden = fullscreen;
-                    _model.Visibility.To(fullscreen ? 0 : 1);
+                    Log($"hidden={hide} reason={(away ? "Claude is closed" : _lastFullscreenReason)}");
+                    _model.Hidden = hide;
+                    _model.Visibility.To(hide ? 0 : 1);
                 }
             }
 
@@ -364,6 +366,7 @@ static class Program
                         case "atab": _model.Team.Act(_model, ["atab", arg]); break;
                         case "rest": _model.FocusField(null); _model.SetMode(Mode.Dormant); break;
                         case "act": _model.Act(arg); break;
+                        case "say": _model.Team.Message.Insert(arg); _model.Team.Submit(_model, _model.Team.Message); break;   // (a real message: it asks Claude)
                         case "pose": if (_model.Mode != Mode.Agents) _model.OpenTeam(); _model.Team.DemoPose(_model, arg); break;   // (showcase: a pretend agent on stage, in one of its states)
                         case "catch": _model.DragEntered(_demoHeld = DemoPayload("drop", arg)); break;
                         case "droplink": _model.DragEntered(_demoHeld = DemoPayload("droplink", arg)); break;
@@ -585,6 +588,17 @@ static class Program
     static readonly string LogPath = Path.Combine(Path.GetTempPath(), "islandlab.log");
     static void Log(string s) => Diag.Write(s);
 
+    /// <summary>You opened the island yourself while Claude was closed: it stays until Claude has come and gone.</summary>
+    static bool _summoned;
+
+    /// <summary>The island comes and goes with Claude, and Claude is closed.</summary>
+    static bool Away()
+    {
+        if (!ClaudeWatch.On) return false;
+        if (ClaudeWatch.Running) { _summoned = false; return false; }
+        return !_summoned;
+    }
+
     static bool FullscreenAppActive()
     {
         var fg = GetForegroundWindow();
@@ -615,14 +629,16 @@ static class Program
     /// <summary>Tray icon (and second launches): open the island on a screen, toggle autostart, quit.</summary>
     static void OnTray(Tray.Command cmd)
     {
-        if (cmd is Tray.Command.Agents or Tray.Command.Usage && _model.Hidden)
+        if (cmd is Tray.Command.Agents or Tray.Command.Usage or Tray.Command.Settings) _summoned = true;
+        if (cmd is Tray.Command.Agents or Tray.Command.Usage or Tray.Command.Settings && _model.Hidden)
         { _model.Hidden = false; _model.Visibility.To(1); }
         switch (cmd)
         {
             case Tray.Command.Agents: _model.OpenTeam(); break;
             case Tray.Command.Usage: _model.OpenPage("usage"); break;
+            case Tray.Command.Settings: _model.OpenPage("settings"); break;
             case Tray.Command.Startup:
-                Tray.StartsWithWindows = !Tray.StartsWithWindows;
+                Prefs.SetStart(Tray.StartsWithWindows ? StartMode.Manual : StartMode.Windows);
                 _model.ShowInfo(Tray.StartsWithWindows ? "Starts with Windows" : "Won't start with Windows",
                     Tray.StartsWithWindows ? "I'll be here every time you log in" : "Open me from the Start menu when you want me");
                 break;

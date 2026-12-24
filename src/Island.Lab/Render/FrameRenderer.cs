@@ -160,7 +160,7 @@ public sealed class FrameRenderer : IDisposable
         float glowA = m.GlowA * (1 - 0.4f * m.Retract.Value) * vis;
         bool glow = glowA > 0.004f;
         var bodyBox = Area.Of(cx - w / 2, top, w, hb);
-        ulong bodyKey = new FrameHash(60).P(cx).P(w).P(top).P(hb).P(rr).V;
+        ulong bodyKey = new FrameHash(60 + ((ulong)Prefs.Tone << 8)).P(cx).P(w).P(top).P(hb).P(rr).V;
         var bodyHash = new FrameHash(bodyKey).A(vis)
             .A(glow ? glowA : 0).A(glow ? m.GlowR : 0).A(glow ? m.GlowG : 0).A(glow ? m.GlowB : 0);
         // the glow's blur and offset reach past the shape
@@ -297,7 +297,7 @@ public sealed class FrameRenderer : IDisposable
             new RoundedRectangle(new System.Drawing.RectangleF(b.X, b.Y, b.W, b.H), b.R, b.R));
         using var bodyList = ctx.CreateCommandList();
         ctx.Target = bodyList;
-        var black = _canvas.Brush(new Vortice.Mathematics.Color4(0, 0, 0, 1));
+        var black = _canvas.Brush(Prefs.Body);
         ctx.FillGeometry(clip, black);
         bodyList.Close();
         ctx.Target = _bodyCache;

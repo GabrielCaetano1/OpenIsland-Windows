@@ -5,12 +5,12 @@ namespace Island.Lab.Platform;
 
 /// <summary>
 /// The Bloub icon in the taskbar's notification area: click opens your agents, right-click shows a menu
-/// (agents, usage, start with Windows, quit). Survives Explorer restarts (TaskbarCreated).
+/// (agents, usage, settings, start with Windows, quit). Survives Explorer restarts (TaskbarCreated).
 /// </summary>
 public sealed class Tray : IDisposable
 {
     public const uint WM_TRAY = 0x8002; // WM_APP + 2
-    public enum Command { None, Agents = 1, Usage, Startup, Quit }
+    public enum Command { None, Agents = 1, Usage, Settings, Startup, Quit }
 
     readonly nint _hwnd, _icon;
     readonly uint _taskbarCreated;
@@ -63,6 +63,7 @@ public sealed class Tray : IDisposable
         var menu = CreatePopupMenu();
         AppendMenuW(menu, 0, (nuint)Command.Agents, "Agents");
         AppendMenuW(menu, 0, (nuint)Command.Usage, "Usage && limits");
+        AppendMenuW(menu, 0, (nuint)Command.Settings, "Settings");
         AppendMenuW(menu, 0x800 /* MF_SEPARATOR */, 0, null);
         AppendMenuW(menu, StartsWithWindows ? 0x8u /* MF_CHECKED */ : 0, (nuint)Command.Startup, "Start with Windows");
         AppendMenuW(menu, 0x800, 0, null);

@@ -73,7 +73,6 @@ public sealed class IslandModel
     float _retractHold;
     /// <summary>Leaving the island closes it almost immediately (just enough grace to not flicker on the edge).</summary>
     public const float LeaveGrace = 0.12f;
-    public const float HoverIntent = 0.25f;
 
     /// <summary>While folded into the line, Bloub peeks out when the cursor comes near (and now and then by himself).</summary>
     public bool Peeking { get; private set; }
@@ -115,6 +114,8 @@ public sealed class IslandModel
     public readonly Music Music = new();
     /// <summary>The dev servers on localhost.</summary>
     public readonly Servers Servers = new();
+    /// <summary>The moving parts of the Settings page.</summary>
+    public readonly SettingsPage SettingsUi = new();
     public readonly Spring TabFade = new(1, SpringSpec.Content, 0.002f);
     public readonly Spring TabPillX = new(0, SpringSpec.Bounce, 0.05f);
     public readonly Spring TabPillW = new(0, SpringSpec.Bounce, 0.05f);
@@ -219,7 +220,7 @@ public sealed class IslandModel
 
     public (float W, float H, float R) Geometry(Mode m) => m switch
     {
-        Mode.Dormant => (232 + (Pocket.Count > 0 ? Scenes.PocketBadgeW : 0) + (Music.InPill ? Scenes.MusicPillW : 0), 36, 18),   // (a little wider when he holds something: the count sits beside him)
+        Mode.Dormant when Prefs.PillScale is var k => ((232 + (Pocket.Count > 0 ? Scenes.PocketBadgeW : 0) + (Music.InPill ? Scenes.MusicPillW : 0)) * k, 36 * k, 18 * k),   // (a little wider when he holds something: the count sits beside him)
         Mode.Agents => Team.Size,
         // (catching a file and showing what he caught are the same size, so he stays put while he swallows it)
         Mode.Alert when Alert == AlertKind.Drop => (460, 238, 54),
@@ -308,6 +309,7 @@ public sealed class IslandModel
     /// </summary>
     public void Celebrate(Agent a, string title, string text)
     {
+        if (!Prefs.Announce) return;
         _doneQueue.RemoveAll(q => q.Agent == a);
         _doneQueue.Add((a, title, text, DateTime.Now));
         Diag.Log($"done queued: {a.Name} (mode={Mode} hovered={Hovered} hidden={Hidden})");
@@ -476,7 +478,7 @@ public sealed class IslandModel
         Film.Play(OrbFilm.Clip.Greet, hold: 0.7f);   // he lands in the hello's first pose, settles in his seat, and then it begins: nothing to cut between
     }
 
-    bool WillRetract(Mode m) => !Welcoming && RetractMode && WindowAtTop && !Hovered && m == Mode.Dormant;
+    bool WillRetract(Mode m) => !Welcoming && RetractMode && Prefs.Fold && WindowAtTop && !Hovered && m == Mode.Dormant;
 
     public void ShowAlert(AlertKind kind)
     {
@@ -491,6 +493,9 @@ public sealed class IslandModel
         if (m == Mode) return;
         ForceMode(m);
     }
+
+    /// <summary>You went somewhere else from here: it closes, and the cursor it closes under doesn't open it again.</summary>
+    public void StepAside() { SetMode(Mode.Dormant); _mustLeave = true; }
 
     void ForceMode(Mode m)
     {
@@ -526,9 +531,9 @@ public sealed class IslandModel
         var (glow, a) = m switch
         {
             Mode.Alert when Alert == AlertKind.Drop => (0x4FA8E8u, 0.5f),
-            Mode.Alert => (0x0A84FFu, 0.32f),
-            Mode.Full => (0x5E5CE6u, 0.22f),
-            Mode.Agents => (0x5E5CE6u, 0.2f),
+            Mode.Alert => (Prefs.Accent, 0.32f),
+            Mode.Full => (Prefs.Glow, 0.22f),
+            Mode.Agents => (Prefs.Glow, 0.2f),
             _ => (0xFFFFFFu, 0f),
         };
         SetGlow(glow, a);
@@ -568,9 +573,9 @@ public sealed class IslandModel
         HoverGrow.To(Hovered && Mode == Mode.Dormant ? 1 : 0);
         // Hover opens the island (short intent delay so passing over Chrome's tabs doesn't trigger it).
         // The whole pill opens your agents; only the count of what he holds (beside him) opens the Pocket, and the cover the music.
-        if (Mode == Mode.Dormant && _hoverTime > HoverIntent + (Retracted || Peeking ? 0.1f : 0f)) OpenFromPill(cursor);
-        else if (Mode == Mode.Alert && Alert is AlertKind.Welcome or AlertKind.Info && _hoverTime > HoverIntent) OpenTeam();
-        else if (Mode == Mode.Alert && Alert == AlertKind.Agent && _hoverTime > HoverIntent) OpenTeam(AlertAgent);
+        if (Mode == Mode.Dormant && Prefs.OpenOnHover && _hoverTime > Prefs.HoverDelay + (Retracted || Peeking ? 0.1f : 0f)) OpenFromPill(cursor);
+        else if (Mode == Mode.Alert && Alert is AlertKind.Welcome or AlertKind.Info && Prefs.OpenOnHover && _hoverTime > Prefs.HoverDelay) OpenTeam();
+        else if (Mode == Mode.Alert && Alert == AlertKind.Agent && Prefs.OpenOnHover && _hoverTime > Prefs.HoverDelay) OpenTeam(AlertAgent);
         else if (Mode is Mode.Full or Mode.Agents && _enteredThisMode && _outTime > LeaveGrace) SetMode(Mode.Dormant);
         else if (Mode == Mode.Alert)
         {
@@ -584,7 +589,7 @@ public sealed class IslandModel
             if (_alertTime > ttl) { bool card = Alert == AlertKind.File; SetMode(_beforeAlert == Mode.Alert ? Mode.Dormant : _beforeAlert); _mustLeave = card && Mode == Mode.Dormant; }
         }
 
-        if (Mode == Mode.Dormant && !Retracted && !Peeking && Geometry(Mode.Dormant).W is var pillW && W.Target != pillW) W.To(pillW, SpringSpec.Bounce);
+        if (Mode == Mode.Dormant && !Retracted && !Peeking && Geometry(Mode.Dormant) is var pill && (W.Target != pill.W || H.Target != pill.H)) { W.To(pill.W, SpringSpec.Bounce); H.To(pill.H, SpringSpec.Bounce); R.To(pill.R, SpringSpec.Bounce); }
         // The team widget resizes between its views (grid / agent console).
         if (Mode == Mode.Agents && !Retracted)
         {
@@ -644,7 +649,7 @@ public sealed class IslandModel
         float left = CX - w / 2;
         var (ax, ay, s) = Peeking ? (left + 18, Top + h / 2, 0.82f) : Mode switch
         {
-            Mode.Dormant => (left + 21, Top + h / 2, 1f + 0.08f * HoverGrow.Value),
+            Mode.Dormant => (left + 21 * Prefs.PillScale, Top + h / 2, (1f + 0.08f * HoverGrow.Value) * Prefs.PillScale),
             Mode.Agents => (left + AgentTeam.HeadX, Top + AgentTeam.HeadY, 0.95f),
             // holding a file over him, and just after: he is big, in the middle of the card
             Mode.Alert when Alert is AlertKind.Drop or AlertKind.File => (CX, Top + Scenes.DropFaceY, Scenes.DropFaceR / 11f),
@@ -665,9 +670,10 @@ public sealed class IslandModel
         if (Mode == Mode.Dormant && !Retracted) SetGlow(Team.AnyNeeds ? 0xFF9F0Au : 0xFFFFFFu, Team.AnyNeeds ? 0.3f : 0f);
         // waiting for a file the light under the island breathes; once he has it, it turns green
         else if (Mode == Mode.Alert && Alert == AlertKind.Drop) SetGlow(0x4FA8E8u, 0.46f + 0.14f * (float)Math.Sin(Clock * 3.4f));
-        else if (Mode == Mode.Alert && Alert == AlertKind.File && DroppedShownAt > 0) SetGlow(RowNote != null || Dropped.Count > 0 ? 0x30D158u : 0x0A84FFu, 0.3f);
+        else if (Mode == Mode.Alert && Alert == AlertKind.File && DroppedShownAt > 0) SetGlow(RowNote != null || Dropped.Count > 0 ? 0x30D158u : Prefs.Accent, 0.3f);
         else if (Mode == Mode.Agents)
-            SetGlow(Team.View == TeamView.Focus && Team.Selected != null ? Team.Selected.StatusColor : 0x5E5CE6u, Team.View == TeamView.Focus ? 0.34f : 0.2f);
+            SetGlow(Team.View == TeamView.Focus && Team.Selected != null ? Team.Selected.StatusColor : Prefs.Glow, Team.View == TeamView.Focus ? 0.34f : 0.2f);
+        else if (Mode == Mode.Full) SetGlow(Prefs.Glow, 0.22f);
         Face.Step(dt);
         var p = Prof.Start();
         Team.Update(this, dt);
@@ -677,6 +683,7 @@ public sealed class IslandModel
         Bloub.Update(Clock, this, new Vector2(Face.X, Face.Y));
         Pocket.Update(this, dt);
         Music.Update(this, dt);
+        SettingsUi.Step(dt);
         Tabs.Update(this);
         Servers.Update(this, dt);
         StepDrop();
@@ -689,12 +696,12 @@ public sealed class IslandModel
     Spring[]? _springs;
 
     /// <summary>The cursor is on the count beside Bloub in the pill.</summary>
-    bool OnPocketBadge(Vector2 p) => Pocket.Count > 0 && !Retracted && !Peeking && p.X - (CX - Live.W / 2) is > 33 and var x && x < (Music.InPill ? 64 : 72);
+    bool OnPocketBadge(Vector2 p) => Pocket.Count > 0 && !Retracted && !Peeking && (p.X - (CX - Live.W / 2)) / Prefs.PillScale is > 33 and var x && x < (Music.InPill ? 64 : 72);
 
     /// <summary>The cursor is on the cover or its wave in the pill.</summary>
     bool OnMusicBadge(Vector2 p)
     {
-        float x = p.X - (CX - Live.W / 2) - 35 - (Pocket.Count > 0 ? Scenes.PocketBadgeW : 0);
+        float x = (p.X - (CX - Live.W / 2)) / Prefs.PillScale - 35 - (Pocket.Count > 0 ? Scenes.PocketBadgeW : 0);
         return Music.InPill && !Retracted && !Peeking && x is > 0 and < Scenes.MusicPillW;
     }
 
@@ -768,6 +775,9 @@ public sealed class IslandModel
                 else if (!server.Web) break;
                 else if (Showcase.On) ShowToast("Showcase mode: nothing opens");
                 else { TabBar.Open($"http://localhost:{port}"); ShowToast($"Opening localhost:{port}"); }
+                break;
+            case "set" when parts.Length > 2 && int.TryParse(parts[2], out int choice):
+                Prefs.Set(parts[1], choice);
                 break;
             case "limits":
                 Limits.Refresh(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));

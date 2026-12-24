@@ -46,6 +46,20 @@ public static class Terminal
         return false;
     }
 
+    /// <summary>Opens a conversation in the Claude app (its own link, the one its taskbar menu uses) and brings the app forward.</summary>
+    public static bool OpenInClaude(string session, int pid)
+    {
+        if (!session.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-')) return false;
+        try
+        {
+            AllowSetForegroundWindow(-1);   // (you clicked here: the app may come to the front)
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("claude://code/continue?session=" + session) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Diag.Log("open in Claude: " + ex.Message); return Focus(pid); }
+        Focus(pid);   // (its window may be minimised or behind others)
+        return true;
+    }
+
     static bool Activate(nint hwnd)
     {
         if (IsIconic(hwnd)) ShowWindow(hwnd, 9 /* SW_RESTORE */);
@@ -110,5 +124,6 @@ public static class Terminal
     [DllImport("user32")] static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32")] static extern bool BringWindowToTop(nint hwnd);
     [DllImport("user32")] static extern nint GetForegroundWindow();
+    [DllImport("user32")] static extern bool AllowSetForegroundWindow(int pid);
     [DllImport("user32")] static extern void keybd_event(byte vk, byte scan, uint flags, nint extra);
 }

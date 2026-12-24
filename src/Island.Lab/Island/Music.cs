@@ -23,7 +23,7 @@ public sealed class Music : IDisposable
         // (a button just pressed shows at once; the player confirms it a moment later)
         if (m.Clock - _pressedAt > 0.6) Now = _media.Now;
         if (Now is { Playing: true }) _playedAt = m.Clock;
-        InPill = Now != null && m.Clock - _playedAt < 4;
+        InPill = Prefs.MusicInPill && Now != null && m.Clock - _playedAt < 4;
         Show.To(InPill ? 1 : 0);
         Show.Step(dt);
 

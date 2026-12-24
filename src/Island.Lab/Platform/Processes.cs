@@ -42,6 +42,22 @@ public static class Processes
         return map;
     }
 
+    /// <summary>A program called <paramref name="exe"/> is running (one started by <paramref name="exceptChildOf"/> doesn't count).</summary>
+    public static bool AnyNamed(string exe, int exceptChildOf)
+    {
+        var snap = CreateToolhelp32Snapshot(2 /* TH32CS_SNAPPROCESS */, 0);
+        if (snap == -1) return true;   // (can't tell: don't hide)
+        try
+        {
+            var e = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
+            if (Process32FirstW(snap, ref e))
+                do if (e.th32ParentProcessID != (uint)exceptChildOf && string.Equals(e.szExeFile, exe, StringComparison.OrdinalIgnoreCase)) return true;
+                while (Process32NextW(snap, ref e));
+            return false;
+        }
+        finally { CloseHandle(snap); }
+    }
+
     public static DateTime? Created(int pid)
     {
         var h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, (uint)pid);

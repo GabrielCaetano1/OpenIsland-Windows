@@ -13,7 +13,8 @@ public sealed record SessionInfo(
     string? Prompt,         // last prompt you sent
     AgentData Data,         // live log, chat, plan (todos), changed files, model, context — a snapshot
     DateTime StatusSince,
-    DateTime StartedAt);
+    DateTime StartedAt,
+    string? AppSession = null);   // the conversation in the Claude app ("local_…"), when it runs there
 
 /// <summary>
 /// Reads the live Claude Code sessions without any configuration:
@@ -52,7 +53,7 @@ public sealed class ClaudeSessions : IDisposable
 
     /// <summary>A session file as last parsed (it is only read again when Claude Code rewrites it).</summary>
     sealed record Entry(long Length, DateTime Written, string? Id, int Pid, long? ProcStart, bool Shown, string Cwd, string Name, string Status,
-        string? WaitingFor, long Since, long Started);
+        string? WaitingFor, long Since, long Started, string? Host = null);
     readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
     // one buffer for every transcript
     byte[] _buf = new byte[1 << 18];
@@ -99,7 +100,7 @@ public sealed class ClaudeSessions : IDisposable
             var t = Transcript(e.Id);
             if (t.Snap == null || t.Snap.Version != t.Data.Version) t.Snap = t.Data.Clone();
             list.Add(new SessionInfo(e.Id, e.Pid, e.Name, e.Cwd, e.Status, e.WaitingFor, t.Title, t.Prompt, t.Snap,
-                DateTimeOffset.FromUnixTimeMilliseconds(e.Since).UtcDateTime, DateTimeOffset.FromUnixTimeMilliseconds(e.Started).UtcDateTime));
+                DateTimeOffset.FromUnixTimeMilliseconds(e.Since).UtcDateTime, DateTimeOffset.FromUnixTimeMilliseconds(e.Started).UtcDateTime, e.Host));
         }
         if (_tails.Count > _seen.Count) foreach (var k in _tails.Keys.Where(k => !_seen.Contains(k)).ToList()) _tails.Remove(k);
         if (_entries.Count > _files.Count) foreach (var k in _entries.Keys.Where(k => !_files.Contains(k)).ToList()) _entries.Remove(k);
@@ -129,7 +130,7 @@ public sealed class ClaudeSessions : IDisposable
             long since = o.TryGetProperty("statusUpdatedAt", out var su) && su.TryGetInt64(out var ms) ? ms : 0;
             long started = o.TryGetProperty("startedAt", out var sa) && sa.TryGetInt64(out var ms2) ? ms2 : since;
             return new Entry(len, written, id, pid, long.TryParse(Str(o, "procStart"), out long ft) ? ft : null, shown, cwd, name,
-                Str(o, "status") ?? "idle", Str(o, "waitingFor"), since, started);
+                Str(o, "status") ?? "idle", Str(o, "waitingFor"), since, started, Str(o, "hostSessionId"));
         }
         catch (JsonException) { return null; }
         catch (IOException) { return null; }

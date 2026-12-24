@@ -16,6 +16,7 @@ public sealed class TabBar
     [
         new("agents", "Agents"), new("music", "Music"), new("usage", "Usage"),
         new("projects", "Projects"), new("servers", "Servers"), new("pocket", "Pocket"),
+        new("settings", "Settings"),   // (a gear, after the others)
     ];
 
     /// <summary>A calm spring: about 1% overshoot, no visible bounce (rows gliding).</summary>

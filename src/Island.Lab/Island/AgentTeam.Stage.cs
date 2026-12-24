@@ -414,7 +414,8 @@ public sealed partial class AgentTeam
         _scrollMax = 0;
         var keep = BubblePop(c, cx, top, since, out float pk);
         float k = k0 * pk, bw = 104, tw = w - 36 - bw - 14;
-        const string kept = "What it did so far is kept. Restart, and it carries on from there.";
+        string kept = a.ErrorHelp ?? "What it did so far is kept. Restart, and it carries on from there.";
+        if (kept.Length > 190) kept = kept[..189] + "…";
         float th = c.WrappedHeight(kept, 13.5f, tw), bh = MathF.Max(th, 35) + 28;
         Tail(c, cx, top, WithA(agd, k));
         c.Round(x, top, w, bh, MathF.Min(24, bh / 2), WithA(agd, k));
@@ -424,7 +425,7 @@ public sealed partial class AgentTeam
         c.Round(bx, by, bw, 35, 17.5f, WhiteA((hov ? 1 : 0.94f) * k));
         var ink = new Color4(0.07f, 0.07f, 0.07f, k);
         c.Icon(IcRestart, bx + 20, by + 17.5f, 11, ink);
-        c.Text("Restart", bx + 33, by + 8, 13, ink, FontWeight.SemiBold);
+        c.Text(a.ErrorHelp != null ? "Try again" : "Restart", bx + 33, by + 8, 13, ink, FontWeight.SemiBold);
         c.Transform = keep;
     }
 
@@ -511,7 +512,7 @@ public sealed partial class AgentTeam
     {
         float ak = Math.Clamp(_acts, 0, 1) * vf;
         if (ak < 0.01f) return;
-        (string id, char icon, string label, uint? tint) first = !a.Island ? ("act:window", IcWindow, "Go to terminal", (uint?)0x0A84FF)
+        (string id, char icon, string label, uint? tint) first = !a.Island ? ("act:window", IcWindow, a.AppSession != null ? "Open in Claude" : "Go to terminal", (uint?)0x0A84FF)
             : a.Status is AgentStatus.Working or AgentStatus.NeedsYou ? ("act:stop", IcStop, "Stop", (uint?)0xFF453A)
             : a.Status == AgentStatus.Ended ? ("act:restart", IcRestart, "Restart", (uint?)0x30D158)
             : ("act:terminal", IcTerminal, "Open in terminal", (uint?)null);

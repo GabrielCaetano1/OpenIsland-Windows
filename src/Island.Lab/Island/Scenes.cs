@@ -9,7 +9,9 @@ namespace Island.Lab.Island;
 public static partial class Scenes
 {
     static readonly Vortice.Mathematics.Color4 Secondary = WhiteA(0.6f), Tertiary = WhiteA(0.38f);
-    const uint Green = 0x30D158, Orange = 0xFF9F0A, Blue = 0x0A84FF, Red = 0xFF453A;
+    const uint Green = 0x30D158, Orange = 0xFF9F0A, Red = 0xFF453A;
+    /// <summary>The highlight colour (blue, unless you picked another in Settings).</summary>
+    static uint Blue => Prefs.Accent;
 
     public static void Draw(Canvas c, IslandModel m, Mode mode, float x0, float y0, float w, float h)
     {
@@ -18,7 +20,16 @@ public static partial class Scenes
             case Mode.Alert: Alert(c, m, x0, y0, w, h); break;
             case Mode.Full: Full(c, m, x0, y0, w, h); break;
             case Mode.Agents: m.Team.DrawScene(c, m, x0, y0, w, h); break;
-            case Mode.Dormant: m.Team.DrawPill(c, m, x0, y0, w, h); break;
+            case Mode.Dormant:
+            {
+                // (laid out at its normal size and drawn at the size you chose)
+                float k = Prefs.PillScale;
+                var was = c.Transform;
+                if (k != 1) c.Transform = Matrix3x2.CreateScale(k, new Vector2(x0, y0)) * was;
+                m.Team.DrawPill(c, m, x0, y0, w / k, h / k);
+                c.Transform = was;
+                break;
+            }
         }
     }
 
@@ -137,6 +148,7 @@ public static partial class Scenes
             case "projects": ProjectsPanel(c, m, px, py, pw, ph); break;
             case "servers": ServersPanel(c, m, px, py, pw, ph); break;
             case "pocket": PocketPanel(c, m, px, py, pw, ph); break;
+            case "settings": SettingsPanel(c, m, px, py, pw, ph); break;
         }
         c.PopLayer();
 

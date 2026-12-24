@@ -87,8 +87,8 @@ public static partial class Scenes
         c.PopClip();
 
         // more above or below: the rows fade into the island instead of being cut
-        var black = new Color4(0, 0, 0, 1);
-        var clear = new Color4(0, 0, 0, 0);
+        var black = Prefs.Body;   // (the island's own colour)
+        var clear = WithA(black, 0);
         if (pk.Scroll.Value < pk.ScrollMax - 1)
             c.GradientRound(x - 2, y + listH - 30, w + 4, 30.5f, 0, new(0, y + listH - 30), new(0, y + listH), clear, black);
         if (pk.Scroll.Value > 1)

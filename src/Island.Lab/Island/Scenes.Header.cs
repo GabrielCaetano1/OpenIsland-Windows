@@ -38,7 +38,7 @@ public static partial class Scenes
         if (th) Tooltip(c, m.Team.Count == 0 ? "Your Claude agents" : m.Team.Summary, x0 + (dl + dr) / 2, y0 + 54);
 
         // ---- the pages, with a pill that glides to the open one
-        float Width(TabDef d) => c.Measure(d.Name, 13, FontWeight.SemiBold) + 24;
+        float Width(TabDef d) => d.Id == "settings" ? 34 : c.Measure(d.Name, 13, FontWeight.SemiBold) + 24;
         float tx = TabsLeft;
         foreach (var def in TabBar.All)
         {
@@ -56,7 +56,8 @@ public static partial class Scenes
         {
             float tw = Width(def);
             bool hover = m.Hit("tab:" + def.Id, x0 + tx, y0 + TabY, tw, TabH);
-            c.Text(def.Name, x0 + tx + 12, y0 + TabY + 4, 13, def.Id == m.Tabs.Selected ? White : WhiteA(hover ? 0.75f : 0.42f), FontWeight.SemiBold);
+            if (def.Id == "settings") c.Icon('\uE713', x0 + tx + tw / 2, y0 + TabY + TabH / 2, 13.5f, def.Id == m.Tabs.Selected ? White : WhiteA(hover ? 0.75f : 0.42f));
+            else c.Text(def.Name, x0 + tx + 12, y0 + TabY + 4, 13, def.Id == m.Tabs.Selected ? White : WhiteA(hover ? 0.75f : 0.42f), FontWeight.SemiBold);
             tx += tw + TabGap;
         }
     }
