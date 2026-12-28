@@ -1,6 +1,28 @@
 # Changelog
 
-What changed in each version of Island. Installed copies update themselves, so you normally get these without doing anything.
+What changed in each version of OpenIsland. Installed copies update themselves, so you normally get these without doing anything.
+
+Versions 0.1.0 and 0.2.0 are from [Island](https://github.com/UsoguiH/dynamic-island-windows), the project OpenIsland was built from.
+
+## 0.3.0
+
+First release of OpenIsland: Island slimmed down to what is used every day, with an installer.
+
+**New**
+- **Portuguese and English:** the whole app, in the language of Windows or the one you choose.
+- **Music:** what is playing in Spotify, a browser or another player, through the Windows media controls and with no account.
+- **Approve from the island:** answer Claude's permission requests, questions and plans there. Off by default.
+- **OpenCode, Copilot and Antigravity:** their conversations show beside Claude Code's, read-only.
+- **Alerts that stay:** when an agent needs you the pill turns orange and does not fold until you answer (right click: not now). There is an optional sound.
+- **Settings page:** when the app opens, how it behaves, alerts, language, screen, colors and size.
+- Clicking an agent's avatar goes to its conversation, in the Claude app or in the terminal window.
+
+**Changed**
+- Plan limits are only checked when you click, so the app never spends your quota by itself.
+- The opening animation plays on the first run and after an update only.
+
+**Removed**
+- The tab builder, the new-agent form, the extra dashboard tabs and every global keyboard shortcut (Ctrl+Alt is AltGr on ABNT2 keyboards).
 
 ## 0.2.0
 

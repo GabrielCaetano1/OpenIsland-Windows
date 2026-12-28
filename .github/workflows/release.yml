@@ -35,6 +35,10 @@ jobs:
           dotnet publish src/Island.Lab -c Release -r win-x64 --self-contained -o publish
           -p:DebugType=none -p:Version=${{ steps.v.outputs.version }}
 
+      # the MIT license asks for these to go with every copy
+      - name: Add the license files
+        run: Copy-Item LICENSE, THIRD_PARTY_NOTICES.md publish
+
       - name: Install the packaging tool (Velopack)
         run: dotnet tool install -g vpk --version 1.2.161
 
@@ -47,6 +51,7 @@ jobs:
         run: >
           vpk pack --packId OpenIsland --packTitle "OpenIsland" --packAuthors "GabrielCaetano1"
           --packVersion ${{ steps.v.outputs.version }} --packDir publish --mainExe IslandLab.exe
+          --runtime win-x64
           --icon src/Island.Lab/Assets/bloub.ico
 
       - name: Publish the release
