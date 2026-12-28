@@ -94,7 +94,18 @@ A ilha mostra no máximo seis agentes, e os do Claude Code têm prioridade.
 
 ## Instalar
 
-Ainda não há instalador. Compile com o [SDK do .NET 10](https://dotnet.microsoft.com/download):
+1. Baixe o **`OpenIsland-win-Setup.exe`** na [última versão](https://github.com/GabrielCaetano1/OpenIsland-Windows/releases/latest).
+2. Abra o arquivo. Ele instala só para o seu usuário, sem pedir administrador e sem precisar do .NET.
+
+O instalador não tem assinatura digital, então o Windows pode mostrar o aviso "O Windows protegeu o computador". Para continuar, clique em **Mais informações** e em **Executar assim mesmo**.
+
+O app instalado se atualiza sozinho: ele baixa a versão nova em segundo plano e a instala quando a ilha fecha. Para remover, use **Aplicativos instalados** no Windows.
+
+Precisa do Windows de 64 bits. Se preferir não instalar, baixe o `OpenIsland-win-Portable.zip`, extraia e abra o `OpenIsland.exe`.
+
+### Compilar do código
+
+Com o [SDK do .NET 10](https://dotnet.microsoft.com/download):
 
 ```powershell
 git clone https://github.com/GabrielCaetano1/OpenIsland-Windows.git
